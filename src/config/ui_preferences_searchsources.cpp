@@ -23,7 +23,6 @@ static const GUID GUID_CFG_SEARCH_ACTIVE_SOURCES = { 0x7d3c9b2c, 0xb87b, 0x4250,
 //       break everybody's config), but probably worth noting that the information is duplicated.
 static const GUID localfiles_src_guid = { 0x76d90970, 0x1c98, 0x4fe2, { 0x94, 0x4e, 0xac, 0xe4, 0x93, 0xf3, 0x8e, 0x85 } };
 static const GUID metadata_tags_src_guid = { 0x3fb0f715, 0xa097, 0x493a, { 0x94, 0x4e, 0xdb, 0x48, 0x66, 0x8, 0x86, 0x78 } };
-static const GUID musixmatch_src_guid = { 0xf94ba31a, 0x7b33, 0x49e4, { 0x81, 0x9b, 0x0, 0xc, 0x36, 0x44, 0x29, 0xcd } };
 static const GUID netease_src_guid = { 0xaac13215, 0xe32e, 0x4667, { 0xac, 0xd7, 0x1f, 0xd, 0xbd, 0x84, 0x27, 0xe4 } };
 static const GUID qqmusic_src_guid = { 0x4b0b5722, 0x3a84, 0x4b8e, { 0x82, 0x7a, 0x26, 0xb9, 0xea, 0xb3, 0xb4, 0xe8 } };
 // clang-format on
@@ -363,32 +362,6 @@ void PreferencesSearchSources::reset()
 void PreferencesSearchSources::apply()
 {
     SourceListApply();
-
-    const bool has_musixmatch_token = !preferences::searching::musixmatch_api_key().empty();
-    bool musixmatch_enabled = false;
-
-    size_t source_count = cfg_search_active_sources.get_size();
-    for(size_t i = 0; i < source_count; i++)
-    {
-        if(cfg_search_active_sources[i] == musixmatch_src_guid)
-        {
-            musixmatch_enabled = true;
-            break;
-        }
-    }
-
-    if(musixmatch_enabled && !has_musixmatch_token)
-    {
-        popup_message_v3::query_t query = {};
-        query.title = "Musixmatch Warning";
-        query.msg = "You have enabled the 'Musixmatch' source for the OpenLyrics component, but have not provided a "
-                    "token. Without a token the Musixmatch source will not work.\r\n\r\nYou can click on the '?' "
-                    "button for more information on how to get a token.";
-        query.buttons = popup_message_v3::buttonOK;
-        query.defButton = popup_message_v3::buttonOK;
-        query.icon = popup_message_v3::iconWarning;
-        popup_message_v3::get()->show_query_modal(query);
-    }
 }
 
 uint32_t PreferencesSearchSources::get_state()
@@ -416,10 +389,10 @@ void PreferencesSearchSources::SourceListResetFromSaved()
     for(size_t active_source_index = 0; active_source_index < active_source_count; active_source_index++)
     {
         GUID src_guid = cfg_search_active_sources[active_source_index];
-        LyricSourceBase* src = LyricSourceBase::get(src_guid);
-        assert(src != nullptr);
-        if(src == nullptr)
+        LyricSourceBase& src = LyricSourceBase::get(src_guid);
+        if(src.is_dummy())
         {
+            // This could happen if the config referenced a deprecated/removed source.
             LOG_WARN("Search configuration contains an unrecognised active source, ignoring...");
             continue;
         }
@@ -439,8 +412,8 @@ void PreferencesSearchSources::SourceListResetFromSaved()
         LRESULT new_index = SendDlgItemMessage(IDC_ACTIVE_SOURCE_LIST,
                                                LB_ADDSTRING,
                                                0,
-                                               (LPARAM)src->friendly_name().data());
-        LRESULT set_result = SendDlgItemMessage(IDC_ACTIVE_SOURCE_LIST, LB_SETITEMDATA, new_index, (LPARAM)&src->id());
+                                               (LPARAM)src.friendly_name().data());
+        LRESULT set_result = SendDlgItemMessage(IDC_ACTIVE_SOURCE_LIST, LB_SETITEMDATA, new_index, (LPARAM)&src.id());
         assert(new_index != LB_ERR);
         assert(set_result != LB_ERR);
     }
@@ -449,9 +422,9 @@ void PreferencesSearchSources::SourceListResetFromSaved()
     {
         if(sources_active[entry_index]) continue;
 
-        LyricSourceBase* src = LyricSourceBase::get(all_src_ids[entry_index]);
-        assert(src != nullptr);
-        if(src == nullptr)
+        LyricSourceBase& src = LyricSourceBase::get(all_src_ids[entry_index]);
+        assert(!src.is_dummy()); // get_all_ids() shouldn't ever return the dummy source
+        if(src.is_dummy())
         {
             LOG_WARN("Search configuration contains an unrecognised inactive source, ignoring...");
             continue;
@@ -460,11 +433,8 @@ void PreferencesSearchSources::SourceListResetFromSaved()
         LRESULT new_index = SendDlgItemMessage(IDC_INACTIVE_SOURCE_LIST,
                                                LB_ADDSTRING,
                                                0,
-                                               (LPARAM)src->friendly_name().data());
-        LRESULT set_result = SendDlgItemMessage(IDC_INACTIVE_SOURCE_LIST,
-                                                LB_SETITEMDATA,
-                                                new_index,
-                                                (LPARAM)&src->id());
+                                               (LPARAM)src.friendly_name().data());
+        LRESULT set_result = SendDlgItemMessage(IDC_INACTIVE_SOURCE_LIST, LB_SETITEMDATA, new_index, (LPARAM)&src.id());
         assert(new_index != LB_ERR);
         assert(set_result != LB_ERR);
     }
@@ -481,9 +451,9 @@ void PreferencesSearchSources::SourceListResetToDefault()
 
     for(GUID src_guid : cfg_search_active_sources_default)
     {
-        LyricSourceBase* src = LyricSourceBase::get(src_guid);
-        assert(src != nullptr);
-        if(src == nullptr)
+        LyricSourceBase& src = LyricSourceBase::get(src_guid);
+        assert(!src.is_dummy()); // The default config should never include the dummy source
+        if(src.is_dummy())
         {
             LOG_WARN("Search configuration contains an unrecognised active source, ignoring...");
             continue;
@@ -504,8 +474,8 @@ void PreferencesSearchSources::SourceListResetToDefault()
         LRESULT new_index = SendDlgItemMessage(IDC_ACTIVE_SOURCE_LIST,
                                                LB_ADDSTRING,
                                                0,
-                                               (LPARAM)src->friendly_name().data());
-        LRESULT set_result = SendDlgItemMessage(IDC_ACTIVE_SOURCE_LIST, LB_SETITEMDATA, new_index, (LPARAM)&src->id());
+                                               (LPARAM)src.friendly_name().data());
+        LRESULT set_result = SendDlgItemMessage(IDC_ACTIVE_SOURCE_LIST, LB_SETITEMDATA, new_index, (LPARAM)&src.id());
         assert(new_index != LB_ERR);
         assert(set_result != LB_ERR);
     }
@@ -514,9 +484,9 @@ void PreferencesSearchSources::SourceListResetToDefault()
     {
         if(sources_active[entry_index]) continue;
 
-        LyricSourceBase* src = LyricSourceBase::get(all_src_ids[entry_index]);
-        assert(src != nullptr);
-        if(src == nullptr)
+        LyricSourceBase& src = LyricSourceBase::get(all_src_ids[entry_index]);
+        assert(!src.is_dummy()); // get_all_ids() should never return the dummy source
+        if(src.is_dummy())
         {
             LOG_WARN("All-source list contains an unrecognised source, ignoring...");
             continue;
@@ -525,11 +495,8 @@ void PreferencesSearchSources::SourceListResetToDefault()
         LRESULT new_index = SendDlgItemMessage(IDC_INACTIVE_SOURCE_LIST,
                                                LB_ADDSTRING,
                                                0,
-                                               (LPARAM)src->friendly_name().data());
-        LRESULT set_result = SendDlgItemMessage(IDC_INACTIVE_SOURCE_LIST,
-                                                LB_SETITEMDATA,
-                                                new_index,
-                                                (LPARAM)&src->id());
+                                               (LPARAM)src.friendly_name().data());
+        LRESULT set_result = SendDlgItemMessage(IDC_INACTIVE_SOURCE_LIST, LB_SETITEMDATA, new_index, (LPARAM)&src.id());
         assert(new_index != LB_ERR);
         assert(set_result != LB_ERR);
     }

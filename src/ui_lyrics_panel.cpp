@@ -1420,12 +1420,12 @@ void LyricPanel::OnContextMenu(CWindow window, CPoint point)
                 LyricSourceBase* source = nullptr;
                 if(m_lyrics.save_source.has_value())
                 {
-                    source = LyricSourceBase::get(m_lyrics.save_source.value());
+                    source = &LyricSourceBase::get(m_lyrics.save_source.value());
                 }
 
-                if(source == nullptr)
+                if((source == nullptr) || source->is_dummy())
                 {
-                    LyricSourceBase* originating_source = LyricSourceBase::get(m_lyrics.source_id);
+                    LyricSourceBase* originating_source = &LyricSourceBase::get(m_lyrics.source_id);
                     if((originating_source != nullptr) && originating_source->is_local())
                     {
                         source = originating_source;
@@ -1433,7 +1433,7 @@ void LyricPanel::OnContextMenu(CWindow window, CPoint point)
                 }
 
                 std::tstring pathstr;
-                if(source != nullptr)
+                if((source != nullptr) && !source->is_dummy())
                 {
                     pathstr = source->get_file_path(m_now_playing, m_lyrics);
                 }
@@ -1854,7 +1854,7 @@ void LyricPanel::apply_shared_lyrics(const lyrics_sharing::Snapshot& state)
 
 size_t num_visible_lyric_panels()
 {
-    core_api::ensure_main_thread();
+    core_api::ensure_main_thread(); // Required to avoid locking on g_active_panels
 
     size_t result = 0;
     for(LyricPanel* panel : g_active_panels)

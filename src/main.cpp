@@ -30,9 +30,12 @@ namespace
                "- Share lyrics and playback with local applications over HTTP and SSE\n"
                "- Display embedded kana furigana in the panel and external lyric window\n"
                "- Optionally generate Japanese furigana with an offline dictionary\n"
+               "\n";
+        out += "Version 1.14 (2026-11-12):\n"
+               "- Remove Musixmatch integration\n"
+               "  - This is in response to a request received from Musixmatch themselves.\n"
                "- Better support non-latin whitespace characters for word wrapping\n"
                "- Fix auto-search triggering for missing local files\n"
-               "- Fix Musixmatch always returning an invalid result\n"
                "\n";
         out += "Version 1.13 (2026-01-17):\n"
                "- Enable searching local sources with no visible panels by default\n"
