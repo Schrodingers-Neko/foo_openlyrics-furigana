@@ -47,6 +47,8 @@ Enable **Preferences → OpenLyrics → Sharing** to share current lyrics with a
 Choose **Open demo** for a synchronized browser display. See the [API and client documentation](docs/lyrics-sharing-api.md) for setup, synchronization, and examples.
 
 ## Screenshots
+> **Note:** these screenshots haven't been updated for this fork yet. They come from the original OpenLyrics project, so they don't show furigana or the sharing features.
+
 Fonts & colours are fully configurable
 ![](.github/readme/lyrics_vertical_scroll.gif)
 
