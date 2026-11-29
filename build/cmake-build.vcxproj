@@ -25,6 +25,12 @@
     <RootNamespace>libcurlbuild</RootNamespace>
     <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
   </PropertyGroup>
+  <PropertyGroup>
+    <!-- Prefer the CMake bundled with Visual Studio over whatever "cmake" is first on PATH (for example an
+         older MinGW/MSYS2 CMake that defaults to Ninja). Override with /p:OpenLyricsCMake=C:\path\to\cmake.exe -->
+    <OpenLyricsCMake Condition="'$(OpenLyricsCMake)'=='' And Exists('$(VsInstallRoot)\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe')">$(VsInstallRoot)\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe</OpenLyricsCMake>
+    <OpenLyricsCMake Condition="'$(OpenLyricsCMake)'==''">cmake</OpenLyricsCMake>
+  </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'" Label="Configuration">
     <ConfigurationType>Application</ConfigurationType>
@@ -101,14 +107,14 @@ SET RAWOUTDIR=$(OutDir)
 SET TRIMMED_OUTDIR=%RAWOUTDIR:~0,-1%
 SET RAWINTDIR=$(IntDir)
 SET TRIMMED_INTDIR=%RAWINTDIR:~0,-1%
-IF NOT EXIST "%TRIMMED_INTDIR%\*.sln" (cmake -B "%TRIMMED_INTDIR%" -DCMAKE_SYSTEM_VERSION=10.0.19041.0 -DCMAKE_GENERATOR_PLATFORM="$(Platform)" -DCMAKE_ARCHIVE_OUTPUT_DIRECTORY="$&lt;1:%TRIMMED_OUTDIR%&gt;" -S "$(ProjectDir)")
+IF NOT EXIST "%TRIMMED_INTDIR%\*.sln" ("$(OpenLyricsCMake)" -B "%TRIMMED_INTDIR%" -G "Visual Studio 17 2022" -DCMAKE_SYSTEM_VERSION=10.0.19041.0 -DCMAKE_GENERATOR_PLATFORM="$(Platform)" -DCMAKE_ARCHIVE_OUTPUT_DIRECTORY="$&lt;1:%TRIMMED_OUTDIR%&gt;" -S "$(ProjectDir)")
 </Command>
     </PreBuildEvent>
     <PostBuildEvent>
       <Command>REM We need to strip the trailing slash from IntDir otherwise CMake 3.31.8 fails to parse the command/CMakeLists file
 SET RAWINTDIR=$(IntDir)
 SET TRIMMED_INTDIR=%RAWINTDIR:~0,-1%
-cmake --build "%TRIMMED_INTDIR%" --config "$(Configuration)"</Command>
+"$(OpenLyricsCMake)" --build "%TRIMMED_INTDIR%" --config "$(Configuration)"</Command>
     </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
@@ -132,14 +138,14 @@ SET RAWOUTDIR=$(OutDir)
 SET TRIMMED_OUTDIR=%RAWOUTDIR:~0,-1%
 SET RAWINTDIR=$(IntDir)
 SET TRIMMED_INTDIR=%RAWINTDIR:~0,-1%
-IF NOT EXIST "%TRIMMED_INTDIR%\*.sln" (cmake -B "%TRIMMED_INTDIR%" -DCMAKE_SYSTEM_VERSION=10.0.19041.0 -DCMAKE_GENERATOR_PLATFORM="$(Platform)" -DCMAKE_ARCHIVE_OUTPUT_DIRECTORY="$&lt;1:%TRIMMED_OUTDIR%&gt;" -S "$(ProjectDir)")
+IF NOT EXIST "%TRIMMED_INTDIR%\*.sln" ("$(OpenLyricsCMake)" -B "%TRIMMED_INTDIR%" -G "Visual Studio 17 2022" -DCMAKE_SYSTEM_VERSION=10.0.19041.0 -DCMAKE_GENERATOR_PLATFORM="$(Platform)" -DCMAKE_ARCHIVE_OUTPUT_DIRECTORY="$&lt;1:%TRIMMED_OUTDIR%&gt;" -S "$(ProjectDir)")
 </Command>
     </PreBuildEvent>
     <PostBuildEvent>
       <Command>REM We need to strip the trailing slash from IntDir otherwise CMake 3.31.8 fails to parse the command/CMakeLists file
 SET RAWINTDIR=$(IntDir)
 SET TRIMMED_INTDIR=%RAWINTDIR:~0,-1%
-cmake --build "%TRIMMED_INTDIR%" --config "$(Configuration)"</Command>
+"$(OpenLyricsCMake)" --build "%TRIMMED_INTDIR%" --config "$(Configuration)"</Command>
     </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
@@ -161,14 +167,14 @@ SET RAWOUTDIR=$(OutDir)
 SET TRIMMED_OUTDIR=%RAWOUTDIR:~0,-1%
 SET RAWINTDIR=$(IntDir)
 SET TRIMMED_INTDIR=%RAWINTDIR:~0,-1%
-IF NOT EXIST "%TRIMMED_INTDIR%\*.sln" (cmake -B "%TRIMMED_INTDIR%" -DCMAKE_SYSTEM_VERSION=10.0.19041.0 -DCMAKE_GENERATOR_PLATFORM="$(Platform)" -DCMAKE_ARCHIVE_OUTPUT_DIRECTORY="$&lt;1:%TRIMMED_OUTDIR%&gt;" -S "$(ProjectDir)")
+IF NOT EXIST "%TRIMMED_INTDIR%\*.sln" ("$(OpenLyricsCMake)" -B "%TRIMMED_INTDIR%" -G "Visual Studio 17 2022" -DCMAKE_SYSTEM_VERSION=10.0.19041.0 -DCMAKE_GENERATOR_PLATFORM="$(Platform)" -DCMAKE_ARCHIVE_OUTPUT_DIRECTORY="$&lt;1:%TRIMMED_OUTDIR%&gt;" -S "$(ProjectDir)")
 </Command>
     </PreBuildEvent>
     <PostBuildEvent>
       <Command>REM We need to strip the trailing slash from IntDir otherwise CMake 3.31.8 fails to parse the command/CMakeLists file
 SET RAWINTDIR=$(IntDir)
 SET TRIMMED_INTDIR=%RAWINTDIR:~0,-1%
-cmake --build "%TRIMMED_INTDIR%" --config "$(Configuration)"</Command>
+"$(OpenLyricsCMake)" --build "%TRIMMED_INTDIR%" --config "$(Configuration)"</Command>
     </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
@@ -192,14 +198,14 @@ SET RAWOUTDIR=$(OutDir)
 SET TRIMMED_OUTDIR=%RAWOUTDIR:~0,-1%
 SET RAWINTDIR=$(IntDir)
 SET TRIMMED_INTDIR=%RAWINTDIR:~0,-1%
-IF NOT EXIST "%TRIMMED_INTDIR%\*.sln" (cmake -B "%TRIMMED_INTDIR%" -DCMAKE_SYSTEM_VERSION=10.0.19041.0 -DCMAKE_GENERATOR_PLATFORM="$(Platform)" -DCMAKE_ARCHIVE_OUTPUT_DIRECTORY="$&lt;1:%TRIMMED_OUTDIR%&gt;" -S "$(ProjectDir)")
+IF NOT EXIST "%TRIMMED_INTDIR%\*.sln" ("$(OpenLyricsCMake)" -B "%TRIMMED_INTDIR%" -G "Visual Studio 17 2022" -DCMAKE_SYSTEM_VERSION=10.0.19041.0 -DCMAKE_GENERATOR_PLATFORM="$(Platform)" -DCMAKE_ARCHIVE_OUTPUT_DIRECTORY="$&lt;1:%TRIMMED_OUTDIR%&gt;" -S "$(ProjectDir)")
 </Command>
     </PreBuildEvent>
     <PostBuildEvent>
       <Command>REM We need to strip the trailing slash from IntDir otherwise CMake 3.31.8 fails to parse the command/CMakeLists file
 SET RAWINTDIR=$(IntDir)
 SET TRIMMED_INTDIR=%RAWINTDIR:~0,-1%
-cmake --build "%TRIMMED_INTDIR%" --config "$(Configuration)"</Command>
+"$(OpenLyricsCMake)" --build "%TRIMMED_INTDIR%" --config "$(Configuration)"</Command>
     </PostBuildEvent>
   </ItemDefinitionGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
