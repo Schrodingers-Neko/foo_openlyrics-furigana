@@ -10,6 +10,7 @@
 #include "furigana.h"
 #include "logging.h"
 #include "lyric_io.h"
+#include "current_lyrics.h"
 #include "lyric_metadata.h"
 #include "metrics.h"
 #include "parsers.h"
@@ -82,6 +83,7 @@ private:
     std::tstring m_input_text;
     metadb_handle_ptr m_track;
     metadb_v2_rec_t m_track_info;
+    uint64_t m_target_epoch = 0;
 
     HWND m_offset_apply_tooltip;
     HWND m_offset_sync_tooltip;
@@ -95,6 +97,7 @@ LyricEditor::LyricEditor(LyricData lyrics, std::tstring text, metadb_handle_ptr 
     , m_input_text(text)
     , m_track(track)
     , m_track_info(track_info)
+    , m_target_epoch(current_lyrics::capture_epoch(track, track_info))
 {
 }
 
@@ -583,6 +586,7 @@ void LyricEditor::ApplyLyricEdits()
         m_track,
         m_track_info,
         LyricUpdate::Type::Edit,
+        {}, m_target_epoch,
     });
     lyric_metadata_log_edit(m_track_info);
 

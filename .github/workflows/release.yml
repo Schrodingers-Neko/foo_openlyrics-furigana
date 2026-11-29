@@ -64,6 +64,7 @@ jobs:
           mkdir -p licenses
           cp "../3rdparty/mecab-support/LICENSE" "licenses/MeCab-BSD.txt"
           cp "../3rdparty/miniz-3.0.2/LICENSE" "licenses/miniz-MIT.txt"
+          cp "../3rdparty/civetweb-1.16/LICENSE.md" "licenses/CivetWeb-MIT.txt"
           7z a -tzip "../${release_name}.fb2k-component" "."
           popd
           mkdir -p build_symbols_staging/x86

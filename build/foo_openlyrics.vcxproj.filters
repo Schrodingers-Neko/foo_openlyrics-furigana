@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
     <Filter Include="Source Files">
@@ -327,5 +327,21 @@
     <Image Include="..\3rdparty\foo_SDK\libPPUI\IDI_SCROLL.ico">
       <Filter>Resource Files</Filter>
     </Image>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="..\src\lyrics_shared_state.cpp"><Filter>Source Files</Filter></ClCompile>
+    <ClCompile Include="..\src\current_lyrics.cpp"><Filter>Source Files</Filter></ClCompile>
+    <ClCompile Include="..\src\lyrics_http_server.cpp"><Filter>Source Files</Filter></ClCompile>
+    <ClCompile Include="..\src\lyrics_sharing_tests.cpp"><Filter>Source Files</Filter></ClCompile>
+    <ClCompile Include="..\src\lyrics_sharing.cpp"><Filter>Source Files</Filter></ClCompile>
+    <ClCompile Include="..\src\config\ui_preferences_sharing.cpp"><Filter>Source Files\config</Filter></ClCompile>
+    <ClInclude Include="..\src\lyrics_shared_state.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="..\src\current_lyrics.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="..\src\lyrics_http_server.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="..\src\lyrics_sharing.h"><Filter>Header Files</Filter></ClInclude>
+    <None Include="..\src\sharing\overlay.html"><Filter>Resource Files</Filter></None>
+    <None Include="..\src\sharing\overlay.css"><Filter>Resource Files</Filter></None>
+    <None Include="..\src\sharing\overlay.js"><Filter>Resource Files</Filter></None>
+    <None Include="..\src\sharing\client.js"><Filter>Resource Files</Filter></None>
   </ItemGroup>
 </Project>

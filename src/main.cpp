@@ -27,6 +27,7 @@ namespace
         // out += "Version " OPENLYRICS_VERSION " (" __DATE__ "):\n"
         // "\n";
         out += "Version " OPENLYRICS_VERSION " (" __DATE__ "):\n"
+               "- Share lyrics and playback with local applications over HTTP and SSE\n"
                "- Display embedded kana furigana in the panel and external lyric window\n"
                "- Optionally generate Japanese furigana with an offline dictionary\n"
                "- Better support non-latin whitespace characters for word wrapping\n"

@@ -28,6 +28,12 @@ Generation adds dictionary readings to a temporary display copy. It does not cha
 
 **Generate readings when kana metadata is absent** is the subordinate generation choice. Turning the master off cancels generation and dictionary setup, clears the memory cache, and releases the analyzer, while retaining that choice and the installed dictionary. Re-enabling works offline. Turning generation off also clears its cache and releases the analyzer. **Remove dictionary** frees its disk space. Download/repair is always an explicit action; its progress bar is visible only during download/installation. Generated annotations use a bounded in-memory cache and are regenerated after restart.
 
+## Real-time sharing
+
+Enable **Preferences → OpenLyrics → Sharing** to share current lyrics with applications on the same computer. The optional localhost HTTP API includes an SSE stream for playback/lyric changes, JSON line timestamps and embedded furigana, and LRC with kana metadata. Connected displays can acquire lyrics without an OpenLyrics panel. Sharing is disabled by default and requires a token; external browser origins must be explicitly allowed.
+
+Choose **Open demo** for a synchronized browser display. See the [API and client documentation](docs/lyrics-sharing-api.md) for setup, synchronization, and examples.
+
 ## Screenshots
 Fonts & colours are fully configurable
 ![](.github/readme/lyrics_vertical_scroll.gif)

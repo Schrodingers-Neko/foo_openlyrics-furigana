@@ -2,6 +2,7 @@
 *.pch
 *.pdb
 *.aps
+__pycache__/
 
 *.user
 3rdparty/curl-*/
@@ -9,6 +10,11 @@
 3rdparty/mecab-61*/
 3rdparty/mecab-source.tar.gz
 3rdparty/miniz-*/
+3rdparty/civetweb-*/
+3rdparty/civetweb-source.tar.gz
+build/civetweb-v1.16.tar.gz
+build/sharing-*.log
+build/sharing-smoke/
 build/furigana-dictionary/
 build/furigana-*.tar.gz
 build/furigana-*.log

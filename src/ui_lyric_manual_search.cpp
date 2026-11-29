@@ -8,6 +8,7 @@
 
 #include "logging.h"
 #include "lyric_io.h"
+#include "current_lyrics.h"
 #include "metrics.h"
 #include "parsers.h"
 #include "sources/lyric_source.h"
@@ -74,6 +75,7 @@ private:
 
     metadb_handle_ptr m_track;
     metadb_v2_rec_t m_track_info;
+    uint64_t m_target_epoch = 0;
     std::optional<LyricSearchHandle> m_child_search;
     abort_callback_impl m_child_abort;
     std::list<LyricData> m_all_lyrics;
@@ -89,6 +91,7 @@ static const UINT_PTR MANUAL_SEARCH_UPDATE_TIMER = 7917213;
 ManualLyricSearch::ManualLyricSearch(metadb_handle_ptr track, metadb_v2_rec_t track_info)
     : m_track(track)
     , m_track_info(track_info)
+    , m_target_epoch(current_lyrics::capture_epoch(track, track_info))
 {
 }
 
@@ -407,6 +410,7 @@ void ManualLyricSearch::save_selected_item()
                 m_track,
                 m_track_info,
                 LyricUpdate::Type::ManualSearch,
+                {}, m_target_epoch,
             });
         }
         else

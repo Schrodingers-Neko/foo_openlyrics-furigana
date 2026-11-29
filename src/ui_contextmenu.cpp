@@ -2,6 +2,7 @@
 
 #include "logging.h"
 #include "lyric_io.h"
+#include "current_lyrics.h"
 #include "lyric_metadata.h"
 #include "metadb_index_search_avoidance.h"
 #include "metrics.h"
@@ -241,8 +242,12 @@ public:
 
                 pfc::list_t<metadb_handle_ptr> data_copy;
                 data_copy.add_items(data);
+                std::vector<uint64_t> target_epochs(track_count, 0);
+                for(size_t i = 0; i < track_count; ++i)
+                    if(data_copy[i] == current_lyrics::track())
+                        target_epochs[i] = current_lyrics::capture_epoch(data_copy[i], current_lyrics::track_info());
                 const auto async_instrumental =
-                    [data_copy, track_count](threaded_process_status& /*status*/, abort_callback& abort)
+                    [data_copy, track_count, target_epochs](threaded_process_status& /*status*/, abort_callback& abort)
                 {
                     size_t failure_count = 0;
 
@@ -286,6 +291,10 @@ public:
                             }
                         }
                         search_avoidance_force_by_mark_instrumental(track, track_info);
+                        fb2k::inMainThread([track, track_info, epoch = target_epochs[i]]
+                        {
+                            current_lyrics::clear(track, track_info, "instrumental", epoch);
+                        });
                     }
                     LOG_INFO("Finished marking %d tracks as instrumental with %d failures", int(failure_count));
 

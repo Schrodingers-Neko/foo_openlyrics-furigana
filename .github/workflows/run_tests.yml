@@ -61,6 +61,9 @@ jobs:
       - name: Build release binaries
         run: msbuild /r /m /p:Configuration=Release /p:Platform=x86 build\foo_openlyrics.sln
 
+      - name: Test browser sharing client
+        run: node --test tests/sharing_client.test.mjs
+
   build-and-test-64bit:
     name: Build & test - x64
     runs-on: windows-2022
@@ -98,3 +101,6 @@ jobs:
 
       - name: Build release binaries
         run: msbuild /r /m /p:Configuration=Release /p:Platform=x64 build\foo_openlyrics.sln
+
+      - name: Test browser sharing client
+        run: node --test tests/sharing_client.test.mjs

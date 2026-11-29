@@ -1,4 +1,5 @@
 #pragma once
+#include <stdio.h>
 // ============================================================================
 // MVTF: Minimum Viable Test Framework
 //
@@ -34,6 +35,7 @@
         if(!(CONDITION))                                                                                               \
         {                                                                                                              \
             *mvtf_error_count = *mvtf_error_count + 1;                                                                 \
+            printf("Assertion failed: %s (%s:%d)\n", #CONDITION, __FILE__, __LINE__);                                \
             return;                                                                                                    \
         }                                                                                                              \
     } while(false)
@@ -43,6 +45,7 @@
         if(!(CONDITION))                                                                                               \
         {                                                                                                              \
             *mvtf_error_count = *mvtf_error_count + 1;                                                                 \
+            printf("Check failed: %s (%s:%d)\n", #CONDITION, __FILE__, __LINE__);                                    \
         }                                                                                                              \
     } while(false)
 

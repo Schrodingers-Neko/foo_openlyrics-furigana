@@ -35,3 +35,11 @@ add_library(miniz STATIC ${MINIZ_SOURCE}/miniz.c ${MINIZ_SOURCE}/miniz_zip.c
 target_include_directories(miniz PUBLIC ${MINIZ_SOURCE} ${CMAKE_CURRENT_BINARY_DIR})
 target_compile_definitions(miniz PUBLIC MINIZ_NO_STDIO MINIZ_NO_ARCHIVE_WRITING_APIS)
 target_compile_options(miniz PRIVATE /W0)
+
+# HTTP-only embedded server; all routes/assets are owned by OpenLyrics.
+set(CIVETWEB_SOURCE ${CMAKE_CURRENT_LIST_DIR}/../3rdparty/civetweb-1.16)
+add_library(civetweb STATIC ${CIVETWEB_SOURCE}/src/civetweb.c)
+target_include_directories(civetweb PUBLIC ${CIVETWEB_SOURCE}/include)
+# The upstream 2000 ms polling quantum alone exceeds our shutdown budget.
+target_compile_definitions(civetweb PRIVATE NO_SSL NO_CGI NO_FILES NO_CACHING SOCKET_TIMEOUT_QUANTUM=100)
+target_compile_options(civetweb PRIVATE /W0)

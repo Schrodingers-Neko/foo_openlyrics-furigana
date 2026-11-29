@@ -49,6 +49,18 @@ Ensure-DirectoryFromTarball -Url "https://curl.se/download/curl-8.16.0.tar.gz" -
 Ensure-DirectoryFromTarball -Url "https://github.com/nghttp2/nghttp2/releases/download/v1.67.1/nghttp2-1.67.1.tar.gz" -ExpectedHash "DA8D640F55036B1F5C9CD950083248EC956256959DC74584E12C43550D6EC0EF"
 Ensure-DirectoryFromTarball -Url "https://github.com/richgel999/miniz/archive/refs/tags/3.0.2.tar.gz" -ExpectedHash "C4B4C25A4EB81883448FF8924E6DBA95C800094A198DC9CE66A292AC2EF8E018" -DirectoryName 'miniz-3.0.2'
 
+# Extract only library sources: upstream's test fixtures include filenames unsupported by Windows tar.
+if (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'civetweb-1.16/src/civetweb.c'))) {
+    $sharingArchive = Join-Path $PSScriptRoot 'civetweb-source.tar.gz'
+    Invoke-WebRequest -Uri 'https://codeload.github.com/civetweb/civetweb/tar.gz/refs/tags/v1.16' -OutFile $sharingArchive
+    if ((Get-FileHash -LiteralPath $sharingArchive -Algorithm SHA256).Hash -ne 'F0E471C1BF4E7804A6CFB41EA9D13E7D623B2BCC7BC1E2A4DD54951A24D60285') {
+        throw 'CivetWeb source hash mismatch'
+    }
+    tar -xzf $sharingArchive -C $PSScriptRoot civetweb-1.16/src civetweb-1.16/include civetweb-1.16/LICENSE.md
+    if ($LASTEXITCODE -ne 0) { throw 'CivetWeb source extraction failed' }
+    Remove-Item -LiteralPath $sharingArchive
+}
+
 # GitHub's archive basename is the commit, while the extracted directory has a repo prefix.
 $mecabRevision = '61b90ba6e669dc2d7d533d4a80d206f3b31d52b1'
 $mecabDirectory = Join-Path $PSScriptRoot "mecab-$mecabRevision"

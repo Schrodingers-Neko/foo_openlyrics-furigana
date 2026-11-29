@@ -21,7 +21,7 @@ public:
     void on_playback_stop(play_control::t_stop_reason reason) override;
     void on_playback_seek(double time) override;
     void on_playback_pause(bool state) override;
-    void on_playback_edited(metadb_handle_ptr /*track*/) override {}
+    void on_playback_edited(metadb_handle_ptr track) override;
     void on_playback_dynamic_info(const file_info& /*info*/) override {}
     void on_playback_dynamic_info_track(const file_info& info) override;
     void on_playback_time(double /*time*/) override {}
@@ -126,12 +126,12 @@ protected: // TODO: These two are only protected to support the external window
     metadb_v2_rec_t m_now_playing_info;
 
 private:
+    void apply_shared_lyrics(const lyrics_sharing::Snapshot& state);
     std::optional<LyricData> m_generated_display;
     std::shared_ptr<void> m_generation_ticket;
     uint64_t m_generation_panel_id = 0;
     bool m_force_japanese = false;
     bool m_generation_reserve_band = false;
-    double m_now_playing_time_offset = 0.0;
 
     SearchAvoidanceReason m_auto_search_avoided_reason = SearchAvoidanceReason::Allowed;
     uint64_t m_auto_search_avoided_timestamp = 0;
@@ -153,10 +153,9 @@ protected: // TODO: Only protected to support the external window
     // we can update the regular implementation to use D2D as well and then
     // most of the above protected members could be made private.
 
-    friend void announce_lyric_update(LyricUpdate);
+    friend void apply_current_lyrics_to_panels();
     friend void refresh_generated_furigana();
     friend void announce_generated_furigana(uint64_t,
                                             const std::shared_ptr<void>&,
                                             furigana_generation::GeneratedAnnotations);
-    friend void announce_lyric_search_avoided(metadb_handle_ptr track, SearchAvoidanceReason reason);
 };

@@ -23,6 +23,7 @@
 #include "timer_block.h"
 #include "ui_hooks.h"
 #include "ui_lyrics_panel.h"
+#include "current_lyrics.h"
 #include "ui_util.h"
 #include "win32_util.h"
 
@@ -109,6 +110,8 @@ void LyricPanel::request_generated_furigana()
 
 void refresh_generated_furigana()
 {
+    core_api::ensure_main_thread();
+    current_lyrics::model()->set_furigana(preferences::furigana::enabled());
     for(auto* panel : g_active_panels)
         panel->request_generated_furigana();
 }
@@ -293,7 +296,6 @@ void LyricPanel::on_playback_new_track(metadb_handle_ptr track)
     m_now_playing = track;
     m_now_playing_info = get_full_metadata(track);
     m_manual_scroll_distance = 0;
-    m_now_playing_time_offset = 0.0;
 
     // NOTE: If playback is paused on startup then this gets called with the paused track,
     //       but playback is paused so we don't actually want to run the timer
@@ -312,7 +314,7 @@ void LyricPanel::on_playback_new_track(metadb_handle_ptr track)
     if(track_changed)
     {
         m_force_japanese = false;
-        set_source_lyrics({});
+        // Current source lyrics are replaced by the component-wide model.
     }
 }
 
@@ -329,14 +331,7 @@ void LyricPanel::on_playback_dynamic_info_track(const file_info& info)
     m_now_playing_info = meta_record;
     m_manual_scroll_distance = 0;
     m_force_japanese = false;
-    set_source_lyrics({});
-
-    // Set the new "current time" offset/baseline so that we can at least compute timestamps
-    // that are approximately-correct for internet radio streams that go beyond a single track.
-    // We're assuming here that the only time we ever get dynamic track info is when we've either
-    // just started playback or when the track changes.
-    service_ptr_t<playback_control> playback = playback_control::get();
-    m_now_playing_time_offset = playback->playback_get_position();
+    // The shared model clears source lyrics on radio track transitions.
 }
 
 void LyricPanel::on_playback_stop(play_control::t_stop_reason reason)
@@ -351,7 +346,7 @@ void LyricPanel::on_playback_stop(play_control::t_stop_reason reason)
     m_now_playing = nullptr;
     m_now_playing_info = {};
     m_force_japanese = false;
-    set_source_lyrics({});
+    // The shared model clears source lyrics on stop.
     m_auto_search_avoided_reason = SearchAvoidanceReason::Allowed;
     StopTimer();
 
@@ -376,6 +371,10 @@ void LyricPanel::on_playback_seek(double /*time*/)
 {
     Invalidate(); // Draw again to update the scroll for the new seek time
 }
+void LyricPanel::on_playback_edited(metadb_handle_ptr track)
+{
+    if(track == m_now_playing && !track_is_remote(track)) m_now_playing_info = get_full_metadata(track);
+}
 
 void LyricPanel::ui_colors_changed()
 {
@@ -395,6 +394,9 @@ LRESULT LyricPanel::OnWindowCreate(LPCREATESTRUCT /*params*/)
     }
 
     g_active_panels.push_back(this);
+    const auto current = current_lyrics::model()->snapshot();
+    if(track.is_valid() && track == current_lyrics::track()) m_now_playing_info = current_lyrics::track_info();
+    apply_shared_lyrics(current);
 
     // Register for notifications about available album art
     now_playing_album_art_notify_manager::ptr art_manager = now_playing_album_art_notify_manager::get();
@@ -418,7 +420,7 @@ LRESULT LyricPanel::OnWindowCreate(LPCREATESTRUCT /*params*/)
     }
 
     const uint32_t playback_flags = flag_on_playback_new_track | flag_on_playback_stop | flag_on_playback_seek
-                                    | flag_on_playback_pause | flag_on_playback_dynamic_info_track;
+                                    | flag_on_playback_pause | flag_on_playback_dynamic_info_track | flag_on_playback_edited;
     play_callback_manager::get()->register_callback(this, playback_flags, false);
     return 0;
 }
@@ -1329,7 +1331,7 @@ void LyricPanel::OnContextMenu(CWindow window, CPoint point)
             {
                 if(m_now_playing == nullptr) break;
 
-                set_source_lyrics({});
+                current_lyrics::clear(m_now_playing, m_now_playing_info, "manual_search");
                 const bool ignore_search_avoidance = true;
                 initiate_lyrics_autosearch(m_now_playing, m_now_playing_info, ignore_search_avoidance);
             }
@@ -1357,6 +1359,8 @@ void LyricPanel::OnContextMenu(CWindow window, CPoint point)
                 {
                     const bool allow_overwrite = true;
                     io::save_lyrics(m_now_playing, m_now_playing_info, m_lyrics, allow_overwrite);
+                    current_lyrics::accept_processed(m_lyrics, m_now_playing, m_now_playing_info,
+                                                    current_lyrics::capture_epoch(m_now_playing, m_now_playing_info));
                 }
                 catch(const std::exception& e)
                 {
@@ -1501,9 +1505,9 @@ void LyricPanel::OnContextMenu(CWindow window, CPoint point)
                 if(!m_lyrics.IsEmpty())
                 {
                     io::delete_saved_lyrics(m_now_playing, m_lyrics);
-                    set_source_lyrics({});
                 }
                 search_avoidance_force_by_mark_instrumental(m_now_playing, m_now_playing_info);
+                current_lyrics::clear(m_now_playing, m_now_playing_info, "instrumental");
             }
             break;
 
@@ -1600,7 +1604,7 @@ void LyricPanel::OnContextMenu(CWindow window, CPoint point)
                 bool deleted = io::delete_saved_lyrics(m_now_playing, m_lyrics);
                 if(deleted)
                 {
-                    set_source_lyrics({});
+                    current_lyrics::clear(m_now_playing, m_now_playing_info, "deleted");
                 }
             }
             break;
@@ -1616,14 +1620,13 @@ void LyricPanel::OnContextMenu(CWindow window, CPoint point)
 
         if(updated_lyrics.has_value())
         {
-            std::optional<LyricData> maybe_lyrics = io::process_available_lyric_update({
+            announce_lyric_update({
                 std::move(updated_lyrics.value()),
                 m_now_playing,
                 m_now_playing_info,
                 LyricUpdate::Type::Edit,
+                {}, current_lyrics::capture_epoch(m_now_playing, m_now_playing_info),
             });
-            assert(maybe_lyrics.has_value()); // Round-trip through the processing to avoid copies
-            set_source_lyrics(std::move(maybe_lyrics.value()));
         }
     }
     catch(std::exception const& e)
@@ -1805,7 +1808,7 @@ LyricPanel::PlaybackTimeInfo LyricPanel::get_playback_time()
     service_ptr_t<playback_control> playback = playback_control::get();
 
     PlaybackTimeInfo result = {};
-    result.current_time = playback->playback_get_position() - m_now_playing_time_offset;
+    result.current_time = playback->playback_get_position() - current_lyrics::model()->snapshot().radio_baseline;
     result.track_length = playback->playback_get_length_ex();
     if(result.track_length <= 0.0)
     {
@@ -1822,55 +1825,31 @@ LyricPanel::PlaybackTimeInfo LyricPanel::get_playback_time()
 void announce_lyric_update(LyricUpdate lyric_update)
 {
     fb2k::inMainThread2(
-        [update = std::move(lyric_update)]
+        [update = std::move(lyric_update)]() mutable
         {
-            metadb_v2_rec_t track_info =
-                update.track_info; // Copy this out so we can move update into process_available_lyric_update
-            const auto track = update.track;
-            std::optional<LyricData> maybe_lyrics = io::process_available_lyric_update(std::move(update));
-            if(maybe_lyrics.has_value())
-            {
-                lyric_metadata_log_retrieved(track_info, maybe_lyrics.value());
-            }
-
-            if(maybe_lyrics.has_value())
-            {
-                for(LyricPanel* panel : g_active_panels)
-                {
-                    assert(panel != nullptr);
-                    if(track != panel->m_now_playing)
-                    {
-                        continue;
-                    }
-
-                    panel->set_source_lyrics(maybe_lyrics.value());
-                    panel->m_auto_search_avoided_reason = SearchAvoidanceReason::Allowed;
-                    ::InvalidateRect(panel->m_hWnd, nullptr, TRUE);
-                }
-            }
+            current_lyrics::publish(std::move(update));
         });
 }
 
-void announce_lyric_search_avoided(metadb_handle_ptr track, SearchAvoidanceReason avoid_reason)
+void apply_current_lyrics_to_panels()
 {
-    fb2k::inMainThread2(
-        [track, avoid_reason]
-        {
-            const uint64_t avoided_timestamp = filetimestamp_from_system_timer();
-            for(LyricPanel* panel : g_active_panels)
-            {
-                assert(panel != nullptr);
-                if(panel->m_now_playing != track)
-                {
-                    continue;
-                }
+    core_api::ensure_main_thread();
+    const auto state = current_lyrics::model()->snapshot();
+    for(auto* panel : g_active_panels) panel->apply_shared_lyrics(state);
+}
 
-                panel->set_source_lyrics({});
-                panel->m_auto_search_avoided_reason = avoid_reason;
-                panel->m_auto_search_avoided_timestamp = avoided_timestamp;
-                ::InvalidateRect(panel->m_hWnd, nullptr, TRUE);
-            }
-        });
+void LyricPanel::apply_shared_lyrics(const lyrics_sharing::Snapshot& state)
+{
+    SearchAvoidanceReason avoided = SearchAvoidanceReason::Allowed;
+    if(state.lyrics->reason == "no_display_demand") avoided = SearchAvoidanceReason::NoVisiblePanels;
+    if(state.lyrics->reason == "instrumental") avoided = SearchAvoidanceReason::MarkedInstrumental;
+    if(state.lyrics->reason == "skip_filter") avoided = SearchAvoidanceReason::MatchesSkipFilter;
+    if(state.lyrics->reason == "repeated_failures") avoided = SearchAvoidanceReason::RepeatedFailures;
+    if(!state.lyrics->data) m_force_japanese = false;
+    set_source_lyrics(state.lyrics->data ? *state.lyrics->data : LyricData{});
+    m_auto_search_avoided_reason = state.lyrics->status == "skipped" ? avoided : SearchAvoidanceReason::Allowed;
+    m_auto_search_avoided_timestamp = filetimestamp_from_system_timer();
+    Invalidate();
 }
 
 size_t num_visible_lyric_panels()

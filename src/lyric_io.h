@@ -3,6 +3,7 @@
 #include "stdafx.h"
 
 #include "lyric_data.h"
+#include "lyrics_shared_state.h"
 
 struct LyricUpdate
 {
@@ -20,6 +21,8 @@ struct LyricUpdate
     metadb_handle_ptr track;
     metadb_v2_rec_t track_info;
     Type type;
+    std::optional<lyrics_sharing::SearchToken> search_token = {};
+    uint64_t target_epoch = 0;
 };
 
 class LyricSearchHandle
@@ -50,6 +53,8 @@ public:
     void set_remote_source_searched();
     void set_result(LyricData&& data, bool final_result);
     void set_complete();
+    // Completion is not observable until the asynchronous worker has released the handle.
+    void set_worker_active(bool active);
 
 private:
     enum class Status
@@ -72,6 +77,7 @@ private:
     Status m_status;
     std::string m_progress;
     bool m_searched_remote_sources;
+    bool m_worker_active = false;
 };
 
 namespace io

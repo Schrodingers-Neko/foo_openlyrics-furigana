@@ -15,8 +15,8 @@ size_t num_visible_lyric_panels();
 void repaint_all_lyric_panels();
 void recompute_lyric_panel_backgrounds();
 void announce_lyric_update(LyricUpdate update);
+void apply_current_lyrics_to_panels();
 void refresh_generated_furigana();
-void announce_lyric_search_avoided(metadb_handle_ptr track, SearchAvoidanceReason reason);
 
 // Provides fb2k's default UI parameters, usually only available through UI components.
 // These should be queried just-in-time as the values they return may change if the user

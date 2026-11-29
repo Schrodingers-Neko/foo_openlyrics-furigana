@@ -417,7 +417,7 @@ static void internal_search_for_lyrics(LyricSearchHandle& handle, bool local_onl
     LyricData lyric_data = parsers::lrc::parse(lyric_data_raw, decode_raw_lyric_bytes_to_text(lyric_data_raw));
     if(lyric_data.IsEmpty())
     {
-        if(!local_only)
+        if(!local_only && handle.get_type() != LyricUpdate::Type::AutoSearch)
         {
             search_avoidance_log_search_failure(handle.get_track_info());
         }
@@ -426,10 +426,33 @@ static void internal_search_for_lyrics(LyricSearchHandle& handle, bool local_onl
     else
     {
         // Clear here so that we will continue searching even if auto-save is disabled and the user doesn't save
-        clear_search_avoidance(handle.get_track_info());
+        // Automatic results must pass the current-track generations before mutating persisted avoidance state.
+        if(handle.get_type() != LyricUpdate::Type::AutoSearch) clear_search_avoidance(handle.get_track_info());
         handle.set_result(std::move(lyric_data), true);
     }
     LOG_INFO("Lyric loading complete");
+}
+
+template<typename Function>
+static void dispatch_search_worker(LyricSearchHandle& handle, Function work)
+{
+    handle.set_worker_active(true);
+    try
+    {
+        fb2k::splitTask([&handle, work = std::move(work)]
+        {
+            try { work(); }
+            catch(const std::exception& e) { LOG_ERROR("Lyric acquisition failed: %s", e.what()); }
+            catch(...) { LOG_ERROR("Lyric acquisition failed with an unknown error"); }
+            // Last access to the handle; consumers may destroy it after this returns.
+            handle.set_worker_active(false);
+        });
+    }
+    catch(...)
+    {
+        handle.set_worker_active(false);
+        throw;
+    }
 }
 
 void io::search_for_lyrics(LyricSearchHandle& handle, bool local_only)
@@ -439,7 +462,7 @@ void io::search_for_lyrics(LyricSearchHandle& handle, bool local_only)
         metrics::log_searched_for_lyrics_for_a_remote_track();
     }
 
-    fb2k::splitTask([&handle, local_only]() { internal_search_for_lyrics(handle, local_only); });
+    dispatch_search_worker(handle, [&handle, local_only]() { internal_search_for_lyrics(handle, local_only); });
 }
 
 static void internal_search_for_all_lyrics_from_source(LyricSearchHandle& handle,
@@ -549,8 +572,8 @@ static void internal_search_for_all_lyrics(LyricSearchHandle& handle,
                                     handle.get_checked_abort());
         LyricSearchHandle& src_handle = source_handles.back();
 
-        fb2k::splitTask([&src_handle, source, &params]()
-                        { internal_search_for_all_lyrics_from_source(src_handle, source, params); });
+        dispatch_search_worker(src_handle, [&src_handle, source, &params]()
+                               { internal_search_for_all_lyrics_from_source(src_handle, source, params); });
     }
 
     while(!source_handles.empty())
@@ -588,8 +611,8 @@ static void internal_search_for_all_lyrics(LyricSearchHandle& handle,
 
 void io::search_for_all_lyrics(LyricSearchHandle& handle, std::string artist, std::string album, std::string title)
 {
-    fb2k::splitTask([&handle, artist, album, title]()
-                    { internal_search_for_all_lyrics(handle, artist, album, title); });
+    dispatch_search_worker(handle, [&handle, artist, album, title]()
+                           { internal_search_for_all_lyrics(handle, artist, album, title); });
 }
 
 static bool should_lyric_update_be_saved(bool loaded_from_local_src,
@@ -824,6 +847,7 @@ LyricSearchHandle::LyricSearchHandle(LyricUpdate::Type type,
 
 LyricSearchHandle::LyricSearchHandle(LyricSearchHandle&& other)
     : m_track(other.m_track)
+    , m_track_info(other.m_track_info)
     , m_type(other.m_type)
     , m_mutex()
     , m_lyrics(std::move(other.m_lyrics))
@@ -833,6 +857,7 @@ LyricSearchHandle::LyricSearchHandle(LyricSearchHandle&& other)
     , m_progress(std::move(other.m_progress))
     , m_searched_remote_sources(other.m_searched_remote_sources)
 {
+    assert(!other.m_worker_active); // Moving an active handle invalidates the worker's reference.
     other.m_status = Status::Closed;
     InitializeCriticalSection(&m_mutex);
 
@@ -855,6 +880,9 @@ LyricSearchHandle::~LyricSearchHandle()
 
         wait_result = WaitForSingleObject(m_complete, 30'000);
     }
+    // SetEvent occurs under the lock. Wait until the worker has left it before deleting it.
+    EnterCriticalSection(&m_mutex);
+    LeaveCriticalSection(&m_mutex);
     CloseHandle(m_complete);
     DeleteCriticalSection(&m_mutex);
 }
@@ -875,7 +903,7 @@ std::string LyricSearchHandle::get_progress()
 bool LyricSearchHandle::is_complete()
 {
     EnterCriticalSection(&m_mutex);
-    bool complete = ((m_status == Status::Complete) || (m_status == Status::Closed));
+    bool complete = !m_worker_active && ((m_status == Status::Complete) || (m_status == Status::Closed));
     LeaveCriticalSection(&m_mutex);
     return complete;
 }
@@ -967,7 +995,7 @@ void LyricSearchHandle::set_result(LyricData&& data, bool final_result)
     if(final_result)
     {
         m_status = Status::Complete;
-        BOOL complete_success = SetEvent(m_complete);
+        BOOL complete_success = m_worker_active || SetEvent(m_complete);
         assert(complete_success);
     }
     LeaveCriticalSection(&m_mutex);
@@ -988,9 +1016,23 @@ void LyricSearchHandle::set_complete()
     {
         m_status = Status::Complete;
     }
-    BOOL complete_success = SetEvent(m_complete);
+    BOOL complete_success = m_worker_active || SetEvent(m_complete);
     assert(complete_success);
 
+    LeaveCriticalSection(&m_mutex);
+}
+
+void LyricSearchHandle::set_worker_active(bool active)
+{
+    EnterCriticalSection(&m_mutex);
+    m_worker_active = active;
+    if(active) ResetEvent(m_complete);
+    else
+    {
+        if(m_status == Status::Created || m_status == Status::Running)
+            m_status = m_lyrics.empty() ? Status::Closed : Status::Complete;
+        SetEvent(m_complete);
+    }
     LeaveCriticalSection(&m_mutex);
 }
 
@@ -998,6 +1040,19 @@ void LyricSearchHandle::set_complete()
 // Tests
 // ============
 #if MVTF_TESTS_ENABLED
+MVTF_TEST(sharing_search_handle_retains_worker_after_final_result)
+{
+    abort_callback_impl abort;
+    LyricSearchHandle handle(LyricUpdate::Type::AutoSearch, nullptr, {}, abort);
+    handle.set_worker_active(true);
+    handle.set_started();
+    handle.set_result(parsers::lrc::parse({}, "accepted"), true);
+    const bool premature = handle.is_complete() || handle.wait_for_complete(0);
+    const bool available = handle.has_result();
+    handle.set_worker_active(false);
+    ASSERT(!premature && available);
+    ASSERT(handle.is_complete() && handle.wait_for_complete(0));
+}
 static const AutoSaveStrategy g_all_save_strategies[] = {
     AutoSaveStrategy::Never,
     AutoSaveStrategy::Always,

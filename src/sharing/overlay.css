@@ -1,0 +1,16 @@
+:root { color-scheme: dark; font: 18px/1.7 system-ui, sans-serif; background: #12151c; color: #edf0f7; }
+body { margin: 0; }
+main { max-width: 880px; margin: auto; padding: 32px 28px; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 20px; color: #aab4ca; font-size: 14px; }
+.brand { letter-spacing: .04em; font-weight: 600; }
+h1 { margin: 32px 0 0; font-size: 28px; line-height: 1.3; }
+#artist { color: #aab4ca; margin-top: 8px; }
+#status { min-height: 1.7em; color: #aab4ca; font-size: 15px; }
+#lyrics { padding: 28px 0; }
+.line { white-space: pre-wrap; min-height: 1.7em; padding: 14px 16px; margin: 0; border-radius: 8px; color: #aab4ca; }
+.line.active { color: #fff; background: #29354d; font-weight: 600; }
+.line.past { opacity: .7; }
+rt { font-size: .5em; font-weight: 400; }
+footer { margin-top: 32px; color: #7f8aa2; font-size: 12px; }
+.stale { color: #e8bf7b; }
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }

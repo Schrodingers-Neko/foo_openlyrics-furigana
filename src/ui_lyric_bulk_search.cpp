@@ -8,6 +8,7 @@
 
 #include "logging.h"
 #include "lyric_io.h"
+#include "current_lyrics.h"
 #include "lyric_metadata.h"
 #include "metrics.h"
 #include "tag_util.h"
@@ -55,6 +56,7 @@ private:
     void add_tracks_to_ui(const std::vector<TrackAndInfo>& new_tracks);
 
     std::optional<LyricSearchHandle> m_child_search;
+    uint64_t m_child_epoch = 0;
     abort_callback_impl m_child_abort;
 
     std::vector<TrackAndInfo> m_tracks_to_search;
@@ -278,6 +280,7 @@ LRESULT BulkLyricSearch::OnTimer(WPARAM)
         assert((m_next_search_index >= 0) && (m_next_search_index < int(m_tracks_to_search.size())));
 
         const TrackAndInfo& track = m_tracks_to_search[m_next_search_index];
+        m_child_epoch = current_lyrics::capture_epoch(track.track, track.track_info);
         m_child_search.emplace(LyricUpdate::Type::ManualSearch, track.track, track.track_info, m_child_abort);
 
         io::search_for_lyrics(m_child_search.value(), false);
@@ -299,17 +302,19 @@ LRESULT BulkLyricSearch::OnTimer(WPARAM)
     }
 
     std::optional<LyricData> lyrics;
+    const auto target = update.get_track();
+    const auto info = update.get_track_info();
     if(update.has_result())
     {
         lyrics = io::process_available_lyric_update(
             { update.get_result(), update.get_track(), update.get_track_info(), update.get_type() });
     }
-    m_child_search.reset();
-
     if(lyrics.has_value())
     {
-        lyric_metadata_log_retrieved(update.get_track_info(), lyrics.value());
+        lyric_metadata_log_retrieved(info, lyrics.value());
+        current_lyrics::accept_processed(*lyrics, target, info, m_child_epoch);
     }
+    m_child_search.reset();
 
     SendDlgItemMessage(IDC_BULKSEARCH_PROGRESS, PBM_STEPIT, 0, 0);
     if(m_next_search_index < int(m_tracks_to_search.size()))
