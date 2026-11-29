@@ -19,10 +19,13 @@ namespace
 
     static void compute_about_message_string(pfc::string_base& out)
     {
-        out = "foo_openlyrics " OPENLYRICS_VERSION "\n";
-        out += "Open-source lyrics retrieval and display\n";
-        out += "Source available at https://github.com/jacquesh/foo_openlyrics\n";
-        out += "You can support development at https://www.buymeacoffee.com/jacquesheunis\n";
+        out = "foo_openlyrics " OPENLYRICS_VERSION " (furigana fork)\n";
+        out += "Open-source lyrics retrieval and display, with furigana and lyric sharing\n";
+        out += "Unofficial fork. Source code and issue reports:\n";
+        out += "https://github.com/Schrodingers-Neko/foo_openlyrics-furigana\n";
+        out += "Based on OpenLyrics by Jacques Heunis:\n";
+        out += "https://github.com/jacquesh/foo_openlyrics\n";
+        out += "Support the original author at https://www.buymeacoffee.com/jacquesheunis\n";
         out += "\nChangelog:\n";
         // out += "Version " OPENLYRICS_VERSION " (" __DATE__ "):\n"
         // "\n";

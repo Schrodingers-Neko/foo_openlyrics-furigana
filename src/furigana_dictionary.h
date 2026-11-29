@@ -11,7 +11,8 @@
 namespace furigana_dictionary
 {
     inline constexpr char version[] = "ipadic-utf8-20070801-v1";
-    inline constexpr char download_url[] = "https://github.com/Schrodingers-Neko/foo_openlyrics/releases/download/"
+    inline constexpr char download_url[] = "https://github.com/Schrodingers-Neko/foo_openlyrics-furigana/"
+                                           "releases/download/"
                                            "furigana-dictionary-ipadic-20070801-v1/"
                                            "openlyrics-ipadic-utf8-20070801-v1.zip";
     inline constexpr char archive_hash[] = "3df6f40dfb4d7ddb558299ec4f39dc79ca32cd5ace076eb7bf61fe86f3d49412";

@@ -16,6 +16,8 @@
 #include "mvtf/mvtf.h"
 #include "parsers.h"
 
+static constexpr char lrclib_user_agent[] = "foo_openlyrics-furigana v" OPENLYRICS_VERSION
+                                            " (https://github.com/Schrodingers-Neko/foo_openlyrics-furigana)";
 static const GUID src_guid = { 0x9b4be445, 0x9a38, 0x4342, { 0xab, 0x72, 0x6f, 0x55, 0x8c, 0x4, 0x4d, 0xc0 } };
 
 // We could get up to twice this many because LRCLib can provide both synced and unsynced lyrics for each item
@@ -154,8 +156,7 @@ std::vector<LyricDataRaw> LrclibLyricsSource::search_for_lyrics(std::string_view
     try
     {
         http_request::ptr request = http_client::get()->create_request("GET");
-        request->add_header("User-Agent",
-                            "foo_openlyrics v" OPENLYRICS_VERSION " (https://github.com/jacquesh/foo_openlyrics)");
+        request->add_header("User-Agent", lrclib_user_agent);
         file_ptr response_file = request->run(url.c_str(), abort);
         response_file->read_string_raw(content, abort);
     }
@@ -208,8 +209,7 @@ std::vector<LyricDataRaw> LrclibLyricsSource::get_lyrics(std::string_view artist
     try
     {
         http_request::ptr request = http_client::get()->create_request("GET");
-        request->add_header("User-Agent",
-                            "foo_openlyrics v" OPENLYRICS_VERSION " (https://github.com/jacquesh/foo_openlyrics)");
+        request->add_header("User-Agent", lrclib_user_agent);
         file_ptr response_file = request->run(url.c_str(), abort);
         response_file->read_string_raw(content, abort);
     }
@@ -266,8 +266,7 @@ static std::optional<UploadChallenge> get_challenge(abort_callback& abort)
     try
     {
         http_request::ptr request = http_client::get()->create_request("POST");
-        request->add_header("User-Agent",
-                            "foo_openlyrics v" OPENLYRICS_VERSION " (https://github.com/jacquesh/foo_openlyrics)");
+        request->add_header("User-Agent", lrclib_user_agent);
         file_ptr response_file = request->run(url.c_str(), abort);
         response_file->read_string_raw(content, abort);
     }
@@ -473,8 +472,7 @@ static void upload_lyrics(LyricData lyrics, const UploadChallenge& challenge, ui
         http_client::get()->create_request("POST")->cast(post);
         assert(post.is_valid());
 
-        post->add_header("User-Agent",
-                         "foo_openlyrics v" OPENLYRICS_VERSION " (https://github.com/jacquesh/foo_openlyrics)");
+        post->add_header("User-Agent", lrclib_user_agent);
         post->add_header("X-Publish-Token", token_buffer);
         post->set_post_data(json_str, strlen(json_str), "application/json");
         file_ptr response_file = post->run_ex(url.c_str(), abort);
