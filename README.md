@@ -47,12 +47,18 @@ Enable **Preferences → OpenLyrics → Sharing** to share current lyrics and al
 Choose **Open demo** for a synchronized browser display. See the [API and client documentation](docs/lyrics-sharing-api.md) for setup, synchronization, and examples.
 
 ## Screenshots
-> **Note:** these screenshots haven't been updated for this fork yet. They come from the original OpenLyrics project, so they don't show furigana or the sharing features.
+> Rendered with *ReDreaming Angel* (Sān-Z & HOYO-MiX) in `Yu Gothic UI` with `#fd93c4` highlight and `[kana:...]` furigana.
 
-Fonts & colours are fully configurable
-![](.github/readme/lyrics_vertical_scroll.gif)
+Vertical scroll panel with configurable fonts, colours, and half-size furigana readings:
 
-The editor window
+![Vertical scrolling OpenLyrics panel showing pink-highlighted Japanese furigana for ReDreaming Angel](.github/readme/lyrics_furigana_scroll.webp)
+
+Built-in real-time browser sharing overlay (`/overlay`):
+
+![Real-time localhost sharing browser overlay showing ReDreaming Angel lyrics with embedded furigana](.github/readme/sharing_overlay_furigana.png)
+
+The editor window (with `[kana:...]` metadata preserved alongside lyrics):
+
 ![](.github/readme/editor.jpg)
 
 ## How to install
