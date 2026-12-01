@@ -49,6 +49,7 @@ namespace current_lyrics
     void begin_track(metadb_handle_ptr track, metadb_v2_rec_t info, bool waiting_metadata, double baseline)
     {
         core_api::ensure_main_thread();
+        const bool same_track = playing_track.is_valid() && playing_track == track;
         playing_track = track;
         playing_info = info;
         const auto playback = playback_control::get();
@@ -57,7 +58,8 @@ namespace current_lyrics
                              playback->playback_get_position(),
                              baseline,
                              waiting_metadata,
-                             lyrics_sharing::clock_ms());
+                             lyrics_sharing::clock_ms(),
+                             same_track);
         apply_current_lyrics_to_panels();
     }
     bool metadata_edited(metadb_handle_ptr target)
@@ -176,5 +178,13 @@ namespace current_lyrics
             if(restriction == SearchAvoidanceReason::Allowed) search_avoidance_log_search_failure(playing_info);
             apply_current_lyrics_to_panels();
         }
+    }
+    void set_artwork(const void* data, size_t size)
+    {
+        core_api::ensure_main_thread();
+        if(data && size > 0)
+            model()->set_artwork(std::string(static_cast<const char*>(data), size));
+        else
+            model()->set_artwork({});
     }
 }

@@ -5,7 +5,7 @@
 An unofficial fork of [OpenLyrics](https://github.com/jacquesh/foo_openlyrics) by Jacques Heunis, the lyrics component for [foobar2000](https://www.foobar2000.org/). It follows upstream releases and adds two features:
 
 * **Furigana**: Japanese readings shown above lyric text, taken from embedded `[kana:...]` metadata or optionally generated offline with a downloadable dictionary.
-* **Real-time sharing**: an opt-in localhost HTTP/SSE API, so other applications on your computer (browser overlays, second-screen displays, scripts) can show the current lyrics in sync with playback.
+* **Real-time sharing**: an opt-in localhost HTTP/SSE API, so other applications on your computer (browser overlays, Stream Dock plugins, second-screen displays, scripts) can show the current lyrics and album artwork in sync with playback.
 
 This fork is not affiliated with or endorsed by the OpenLyrics project. Please report problems with this build on [this fork's issue tracker](https://github.com/Schrodingers-Neko/foo_openlyrics-furigana/issues), not upstream.
 
@@ -42,7 +42,7 @@ Generation adds dictionary readings to a temporary display copy. It does not cha
 
 ## Real-time sharing
 
-Enable **Preferences → OpenLyrics → Sharing** to share current lyrics with applications on the same computer. The optional localhost HTTP API includes an SSE stream for playback/lyric changes, JSON line timestamps and embedded furigana, and LRC with kana metadata. Connected displays can acquire lyrics without an OpenLyrics panel. Sharing is disabled by default and requires a token; external browser origins must be explicitly allowed.
+Enable **Preferences → OpenLyrics → Sharing** to share current lyrics and album artwork with applications on the same computer. The optional localhost HTTP API includes an SSE stream for playback/lyric/artwork changes, JSON line timestamps and embedded furigana, LRC with kana metadata, and a `/v1/album-art` endpoint serving front cover images (with optional PNG scaling, `HEAD`/`ETag` caching, and preserved artwork when looping the same track). Connected displays can acquire lyrics and now-playing artwork without an OpenLyrics panel. Sharing is disabled by default and requires a token; external browser origins must be explicitly allowed.
 
 Choose **Open demo** for a synchronized browser display. See the [API and client documentation](docs/lyrics-sharing-api.md) for setup, synchronization, and examples.
 

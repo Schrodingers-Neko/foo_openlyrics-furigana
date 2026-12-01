@@ -1,15 +1,19 @@
 #include "stdafx.h"
 #include "mvtf/mvtf.h"
 #if MVTF_TESTS_ENABLED
+#include "cJSON.h"
 #include "lyrics_http_server.h"
 #include "parsers.h"
 #include "resource.h"
 #define CURL_STATICLIB
 #include "curl/curl.h"
 #include <cmath>
+#include <objidl.h>
 #include <thread>
 #include <tuple>
+#include <wincodec.h>
 #include <winsock2.h>
+#include <wrl/client.h>
 #include <ws2tcpip.h>
 
 namespace lyrics_sharing
@@ -332,6 +336,136 @@ namespace lyrics_sharing
         replacement.stop();
         ASSERT(replacement.start());
         ASSERT(get(port, "/v1/playback", { "Authorization: Bearer " + options.token }).code == 200);
+    }
+    static std::string make_synthetic_png(UINT width, UINT height)
+    {
+        using Microsoft::WRL::ComPtr;
+        const HRESULT com_hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        const bool uninit = SUCCEEDED(com_hr);
+        std::string result;
+        do
+        {
+            ComPtr<IWICImagingFactory> factory;
+            if(FAILED(CoCreateInstance(CLSID_WICImagingFactory,
+                                       nullptr,
+                                       CLSCTX_INPROC_SERVER,
+                                       IID_IWICImagingFactory,
+                                       reinterpret_cast<void**>(factory.GetAddressOf()))))
+                break;
+            std::vector<uint8_t> pixels(size_t(width) * size_t(height) * 4, 0xFF);
+            for(UINT y = 0; y < height; ++y)
+            {
+                for(UINT x = 0; x < width; ++x)
+                {
+                    const size_t idx = (size_t(y) * width + x) * 4;
+                    pixels[idx + 0] = uint8_t(x & 0xFF);
+                    pixels[idx + 1] = uint8_t(y & 0xFF);
+                    pixels[idx + 2] = 0x80;
+                    pixels[idx + 3] = 0xFF;
+                }
+            }
+            ComPtr<IWICBitmap> bitmap;
+            if(FAILED(factory->CreateBitmapFromMemory(width,
+                                                      height,
+                                                      GUID_WICPixelFormat32bppBGRA,
+                                                      width * 4,
+                                                      UINT(pixels.size()),
+                                                      pixels.data(),
+                                                      bitmap.GetAddressOf())))
+                break;
+            ComPtr<IStream> stream;
+            if(FAILED(CreateStreamOnHGlobal(nullptr, TRUE, stream.GetAddressOf()))) break;
+            ComPtr<IWICBitmapEncoder> encoder;
+            if(FAILED(factory->CreateEncoder(GUID_ContainerFormatPng, nullptr, encoder.GetAddressOf()))) break;
+            if(FAILED(encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache))) break;
+            ComPtr<IWICBitmapFrameEncode> frame;
+            if(FAILED(encoder->CreateNewFrame(frame.GetAddressOf(), nullptr))) break;
+            if(FAILED(frame->Initialize(nullptr)) || FAILED(frame->SetSize(width, height))) break;
+            WICPixelFormatGUID pf = GUID_WICPixelFormat32bppBGRA;
+            if(FAILED(frame->SetPixelFormat(&pf))) break;
+            if(FAILED(frame->WriteSource(bitmap.Get(), nullptr)) || FAILED(frame->Commit())
+               || FAILED(encoder->Commit()))
+                break;
+            HGLOBAL hglobal = nullptr;
+            STATSTG stat = {};
+            if(FAILED(GetHGlobalFromStream(stream.Get(), &hglobal)) || FAILED(stream->Stat(&stat, STATFLAG_NONAME)))
+                break;
+            const void* locked = GlobalLock(hglobal);
+            if(locked && stat.cbSize.QuadPart > 0)
+            {
+                result.assign(static_cast<const char*>(locked), size_t(stat.cbSize.QuadPart));
+                GlobalUnlock(hglobal);
+            }
+        } while(false);
+        if(uninit) CoUninitialize();
+        return result;
+    }
+    static uint32_t read_be32(const std::string& bytes, size_t offset)
+    {
+        return (uint32_t(static_cast<unsigned char>(bytes[offset])) << 24)
+               | (uint32_t(static_cast<unsigned char>(bytes[offset + 1])) << 16)
+               | (uint32_t(static_cast<unsigned char>(bytes[offset + 2])) << 8)
+               | uint32_t(static_cast<unsigned char>(bytes[offset + 3]));
+    }
+    MVTF_TEST(sharing_album_art_endpoints_scaling_and_reset)
+    {
+        auto model = std::make_shared<Model>("test");
+        auto options = config();
+        const auto credential = "Authorization: Bearer " + options.token;
+        HttpServer server(model, options);
+        ASSERT(server.start());
+
+        ASSERT(get(server.port(), "/v1/album-art").code == 401);
+        ASSERT(get(server.port(), "/v1/album-art", { credential }).code == 204);
+        ASSERT(model->snapshot().json().find("\"artwork\":null") != std::string::npos);
+
+        model->begin_track({ "Artist", "Song", "Album", 180 }, false, 0, 0, false, clock_ms());
+        ASSERT(get(server.port(), "/v1/album-art", { credential }).code == 204);
+        ASSERT(get(server.port(), "/v1/album-art?format=svg", { credential }).code == 400);
+        ASSERT(get(server.port(), "/v1/album-art?format=png&max_size=16", { credential }).code == 400);
+
+        const std::string png = make_synthetic_png(128, 64);
+        ASSERT(!png.empty());
+        {
+            Reader reader(server.port(), options.token);
+            ASSERT(until([&] { return reader.contains("event: snapshot"); }));
+            ASSERT(model->set_artwork(png));
+            ASSERT(!model->set_artwork(png)); // Identical artwork bytes are deduplicated.
+            ASSERT(until([&] { return reader.contains("\"mime_type\":\"image/png\""); }));
+        }
+
+        const auto snap = model->snapshot();
+        ASSERT(snap.artwork != nullptr);
+        std::unique_ptr<cJSON, decltype(&cJSON_Delete)> parsed(cJSON_Parse(snap.json().c_str()), cJSON_Delete);
+        const cJSON* art = cJSON_GetObjectItem(parsed.get(), "artwork");
+        ASSERT(cJSON_IsTrue(cJSON_GetObjectItem(art, "available")));
+        ASSERT(cJSON_GetObjectItem(art, "width")->valueint == 128);
+        ASSERT(cJSON_GetObjectItem(art, "height")->valueint == 64);
+        const std::string hash = cJSON_GetObjectItem(art, "hash")->valuestring;
+        ASSERT(hash.size() == 64);
+
+        const auto full = get(server.port(), "/v1/album-art", { credential });
+        ASSERT(full.code == 200 && full.body == png);
+        const auto head_reply = get(server.port(), "/v1/album-art", { credential }, "HEAD");
+        ASSERT(head_reply.code == 200 && head_reply.body.empty());
+        const auto not_modified = get(server.port(),
+                                      "/v1/album-art",
+                                      { credential, "If-None-Match: \"" + hash + "\"" });
+        ASSERT(not_modified.code == 304 && not_modified.body.empty());
+
+        const auto scaled = get(server.port(), "/v1/album-art?format=png&max_size=64", { credential });
+        ASSERT(scaled.code == 200 && scaled.body.size() >= 24);
+        ASSERT(read_be32(scaled.body, 16) == 64 && read_be32(scaled.body, 20) == 32);
+
+        // Looping the same track preserves published artwork without resetting it to 204.
+        model->begin_track({ "Artist", "Song", "Album", 180 }, false, 0, 0, false, clock_ms(), true);
+        ASSERT(get(server.port(), "/v1/album-art", { credential }).code == 200);
+
+        model->begin_track({ "Artist", "Next", "Album", 180 }, false, 0, 0, false, clock_ms());
+        ASSERT(get(server.port(), "/v1/album-art", { credential }).code == 204);
+        ASSERT(model->set_artwork(png));
+        model->stop(clock_ms());
+        ASSERT(get(server.port(), "/v1/album-art", { credential }).code == 204);
     }
 }
 #endif

@@ -19,6 +19,7 @@ Tokens permit reading your current playback/lyrics. Keep them private. The servi
 | `GET /v1/current-lyrics` | Full JSON snapshot |
 | `GET /v1/playback` | Playback and clock envelope without lyric content |
 | `GET /v1/current-lyrics.lrc` | UTF-8 LRC; 204 while lyrics are unavailable |
+| `GET /v1/album-art` | Front album cover image; 204 when unavailable (`?format=png&max_size=256` optional) |
 | `GET /v1/events` | SSE stream, starting with a full snapshot |
 | `GET /overlay` | Public demo assets; lyric requests still require a token |
 | `OPTIONS /v1/*` | Validated CORS preflight; never creates display demand |
@@ -29,11 +30,12 @@ The LRC response includes `X-OpenLyrics-Instance-Id`, `X-OpenLyrics-Revision`, `
 
 ## Snapshot and lyric data
 
-The envelope has `api_version: 1`, `instance_id`, `sequence`, `revision`, `track_id`, `server_time_ms`, and `playback`. Full snapshots also include `track`, `lyrics`, and `display`.
+The envelope has `api_version: 1`, `instance_id`, `sequence`, `revision`, `track_id`, `server_time_ms`, and `playback`. Full snapshots also include `track`, `lyrics`, `artwork`, and `display`.
 
 - `instance_id` identifies this component session. `track_id` identifies a logical track occurrence, including successive songs on the same radio URL. It is null while stopped.
-- `sequence` increases for published updates. `revision` changes for lyric content/status, track identity, and display-preference changes; routine timing updates retain it. Gaps are valid.
+- `sequence` increases for published updates. `revision` changes for lyric content/status, track identity, album-art updates, and display-preference changes; routine timing updates retain it. Gaps are valid.
 - `track` contains playback artist/title/album and nullable `duration_seconds`. No local file paths or SDK handles are exposed.
+- `artwork` is `null` while stopped, or `{available, revision, mime_type, width, height, byte_length, hash}` describing bounded album art served at `/v1/album-art` (max 512 px / 2 MiB; `/v1/album-art?format=png&max_size=256` scales to RGBA PNG with `max_size` in `64..512`). Supports `HEAD` and `If-None-Match` (`ETag`).
 - `playback` contains `state` (`playing`, `paused`, or `stopped`), nullable `position_seconds`, and `sampled_at_ms`.
 - `lyrics.status` is `waiting_metadata`, `searching`, `ready`, `not_found`, `skipped`, or `unavailable`. Optional `reason` values include `no_display_demand`, `instrumental`, `skip_filter`, `repeated_failures`, `missing_file`, `deleted`, `metadata_changed`, and `payload_too_large`. While stopped, `track` and `lyrics` are null.
 - Ready lyrics include `timed`, `plain_text`, `lines`, and `kana_metadata: {present, valid}`. Each line has `text`, nullable `time_seconds`, and `furigana: [{start, length, reading}]`.
@@ -95,6 +97,6 @@ Python uses only the standard library. The sample prints changed active lyric bl
 
 CivetWeb v1.16 is downloaded by the existing dependency fetcher, verified by SHA-256, and built statically with TLS, CGI, filesystem serving, scripting, WebSockets, and HTTP/2 disabled. Its upstream MIT license is included in component release packages. Use CMake 3.31.6 or newer and the existing Visual Studio solution.
 
-Native MVTF tests cover state ordering, offsets/kana/Unicode, display-demand grace, HTTP authentication/origins, SSE reconnects, port conflicts, subscriber limits, and shutdown. Run browser-client tests with Node 20 or newer using `node --test tests/sharing_client.test.mjs`. Test both Win32 and x64 component configurations.
+Native MVTF tests cover state ordering, offsets/kana/Unicode, display-demand grace, HTTP authentication/origins, SSE reconnects, port conflicts, subscriber limits, album artwork scaling/caching/loop preservation, and shutdown. Run browser-client tests with Node 20 or newer using `node --test tests/sharing_client.test.mjs`. Test both Win32 and x64 component configurations.
 
 For a bounded browser preview using the real HTTP backend and embedded assets with synthetic playback, set `OPENLYRICS_SHARING_PREVIEW_MS=180000` before running the Debug MVTF runner. It prints an ephemeral preview port. Open `/overlay#token=` followed by 64 `a` characters at that port. This test credential is fixed, the data is synthetic, and the listener exits when the preview interval ends; it does not verify SDK playback integration.

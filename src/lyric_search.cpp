@@ -45,6 +45,7 @@ private:
     void initiate_search(metadb_handle_ptr track, metadb_v2_rec_t track_info, bool ignore_search_avoidance);
     void check_for_available_updates();
     std::optional<std::string> get_progress_message();
+    void handle_album_art(album_art_data::ptr art_data);
 
     std::vector<SearchTracker> m_search_handles;
     std::mutex m_handle_mutex;
@@ -54,6 +55,7 @@ private:
     friend void acquire_lyrics_for_external_display();
     std::atomic<bool> m_alive = false;
     std::atomic<bool> m_tick_pending = false;
+    now_playing_album_art_notify* m_albumart_listen_handle = nullptr;
 };
 namespace
 {
@@ -95,6 +97,13 @@ void LyricAutosearchManager::on_init()
                                                         | flag_on_playback_pause | flag_on_playback_edited,
                                                     true);
 
+    now_playing_album_art_notify_manager::ptr art_manager = now_playing_album_art_notify_manager::get();
+    m_albumart_listen_handle = art_manager->add([this](album_art_data::ptr art_data) { handle_album_art(art_data); });
+    if(album_art_data::ptr current_art = art_manager->current(); current_art != nullptr)
+    {
+        handle_album_art(current_art);
+    }
+
     fb2k::splitTask(
         [this]()
         {
@@ -120,8 +129,28 @@ void LyricAutosearchManager::on_init()
 void LyricAutosearchManager::on_quit()
 {
     m_alive = false;
+    if(m_albumart_listen_handle != nullptr)
+    {
+        now_playing_album_art_notify_manager::get()->remove(m_albumart_listen_handle);
+        m_albumart_listen_handle = nullptr;
+    }
     play_callback_manager::get()->unregister_callback(this);
     current_lyrics::stop();
+}
+
+void LyricAutosearchManager::handle_album_art(album_art_data::ptr art_data)
+{
+    if(!m_alive || art_data == nullptr) return;
+    if(core_api::is_main_thread())
+    {
+        current_lyrics::set_artwork(art_data->data(), art_data->size());
+        return;
+    }
+    fb2k::inMainThread(
+        [this, art_data]
+        {
+            if(m_alive && art_data != nullptr) current_lyrics::set_artwork(art_data->data(), art_data->size());
+        });
 }
 
 void LyricAutosearchManager::check_for_available_updates()
@@ -268,8 +297,17 @@ void LyricAutosearchManager::on_playback_dynamic_info_track(const file_info& inf
     metadb_v2_rec_t meta_record = {};
     meta_record.info = info_container_impl;
 
-    current_lyrics::begin_track(track, meta_record, false, playback->playback_get_position());
-    initiate_search(track, std::move(meta_record), false);
+    const bool same_remote_track = (current_lyrics::track() == track);
+    current_lyrics::begin_track(track, std::move(meta_record), false, playback->playback_get_position());
+    if(same_remote_track)
+    {
+        if(album_art_data::ptr current_art = now_playing_album_art_notify_manager::get()->current();
+           current_art != nullptr)
+        {
+            handle_album_art(current_art);
+        }
+    }
+    initiate_search(track, current_lyrics::track_info(), false);
 }
 
 void LyricAutosearchManager::on_playback_stop(play_control::t_stop_reason reason)

@@ -17,6 +17,7 @@ namespace current_lyrics
                const metadb_v2_rec_t& info,
                std::string reason,
                std::optional<uint64_t> epoch = {});
+    void set_artwork(const void* data, size_t size);
     uint64_t capture_epoch(metadb_handle_ptr track, const metadb_v2_rec_t& info);
     metadb_handle_ptr track();
     metadb_v2_rec_t track_info();

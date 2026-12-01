@@ -4,12 +4,16 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <map>
 #include <memory>
 #include <mutex>
 
 namespace lyrics_sharing
 {
     constexpr size_t max_document_bytes = 8 * 1024 * 1024;
+    constexpr size_t max_artwork_bytes = 2 * 1024 * 1024;
+    constexpr int default_artwork_max_size = 512;
+    constexpr int min_artwork_max_size = 64;
     double clock_ms();
 
     // Accepted on the host main thread; administrative/network threads only read the atomics.
@@ -82,6 +86,28 @@ namespace lyrics_sharing
         std::string lrc;
         bool oversized = false;
     };
+    struct ArtworkVariant
+    {
+        std::string bytes;
+        std::string mime_type;
+        int width = 0;
+        int height = 0;
+        std::string hash;
+        bool valid = false;
+    };
+    struct Artwork
+    {
+        std::string raw_bytes;
+        uint64_t revision = 0;
+        const ArtworkVariant& original() const;
+        ArtworkVariant png_variant(int max_size) const;
+
+    private:
+        mutable std::once_flag m_original_once;
+        mutable ArtworkVariant m_original;
+        mutable std::mutex m_png_mutex;
+        mutable std::map<int, ArtworkVariant> m_png_cache;
+    };
     struct Document
     {
         std::string status = "unavailable", reason;
@@ -95,12 +121,13 @@ namespace lyrics_sharing
     struct Snapshot
     {
         std::string instance_id;
-        uint64_t sequence = 0, revision = 0, epoch = 0;
+        uint64_t sequence = 0, revision = 0, epoch = 0, artwork_revision = 0;
         std::optional<Track> track;
         Playback playback;
         double radio_baseline = 0;
         bool furigana_enabled = true;
         std::shared_ptr<const Document> lyrics;
+        std::shared_ptr<const Artwork> artwork;
         std::string track_id() const;
         bool should_acquire_for_display() const;
         std::string json(bool playback_only = false, double serialized_at_ms = clock_ms()) const;
@@ -119,7 +146,8 @@ namespace lyrics_sharing
                          double raw_position,
                          double baseline,
                          bool waiting_metadata,
-                         double now);
+                         double now,
+                         bool preserve_artwork = false);
         void stop(double now);
         void update_metadata(Track track, bool lyrics_identity_changed);
         void sample(std::string state, double raw_position, double now);
@@ -129,6 +157,7 @@ namespace lyrics_sharing
         bool publish(std::shared_ptr<const LyricData> lyrics, std::optional<SearchToken> token = {});
         void clear(std::string reason);
         void set_furigana(bool visible);
+        bool set_artwork(std::string bytes);
 
     private:
         bool accepts_locked(SearchToken token) const;

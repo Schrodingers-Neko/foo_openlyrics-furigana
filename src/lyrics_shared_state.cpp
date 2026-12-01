@@ -1,18 +1,201 @@
 #include "stdafx.h"
 #include "lyrics_shared_state.h"
 #include "cJSON.h"
+#include "hash_utils.h"
 #include "mvtf/mvtf.h"
 #include "parsers.h"
 #include <cmath>
 #include <functional>
+#include <objidl.h>
+#include <wincodec.h>
+#include <wrl/client.h>
 
 namespace lyrics_sharing
 {
     namespace
     {
         using Json = std::unique_ptr<cJSON, decltype(&cJSON_Delete)>;
+        using Microsoft::WRL::ComPtr;
         constexpr const char* oversized_json =
             R"({"status":"unavailable","reason":"payload_too_large","timed":false,"plain_text":"","lines":[],"kana_metadata":{"present":false,"valid":false}})";
+
+        struct ScopedComInit
+        {
+            bool should_uninit = false;
+            ScopedComInit()
+            {
+                if(SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED))) should_uninit = true;
+            }
+            ~ScopedComInit()
+            {
+                if(should_uninit) CoUninitialize();
+            }
+        };
+
+        std::string sha256_hex(std::string_view data)
+        {
+            uint8_t digest[32] = {};
+            Sha256Context ctx;
+            if(!data.empty()) ctx.add_data(reinterpret_cast<const uint8_t*>(data.data()), data.size());
+            ctx.finalise(digest);
+            if(ctx.m_error) return {};
+            static constexpr char hex[] = "0123456789abcdef";
+            std::string out;
+            out.reserve(64);
+            for(const uint8_t b : digest)
+            {
+                out.push_back(hex[b >> 4]);
+                out.push_back(hex[b & 0x0F]);
+            }
+            return out;
+        }
+
+        std::string sniff_image_mime(std::string_view bytes)
+        {
+            if(bytes.size() >= 3 && static_cast<unsigned char>(bytes[0]) == 0xFF
+               && static_cast<unsigned char>(bytes[1]) == 0xD8 && static_cast<unsigned char>(bytes[2]) == 0xFF)
+                return "image/jpeg";
+            if(bytes.size() >= 8 && bytes.substr(0, 8) == "\x89PNG\r\n\x1a\n") return "image/png";
+            if(bytes.size() >= 12 && bytes.substr(0, 4) == "RIFF" && bytes.substr(8, 4) == "WEBP")
+                return "image/webp";
+            if(bytes.size() >= 6 && (bytes.substr(0, 6) == "GIF87a" || bytes.substr(0, 6) == "GIF89a"))
+                return "image/gif";
+            if(bytes.size() >= 2 && bytes.substr(0, 2) == "BM") return "image/bmp";
+            return {};
+        }
+
+        bool is_web_image_mime(std::string_view mime)
+        {
+            return mime == "image/jpeg" || mime == "image/png" || mime == "image/webp" || mime == "image/gif";
+        }
+
+        ArtworkVariant encode_bounded_artwork(std::string_view raw_bytes, int max_dim, bool force_png)
+        {
+            ArtworkVariant result;
+            if(raw_bytes.empty() || raw_bytes.size() > 32 * 1024 * 1024) return result;
+            const int bounded_dim = std::clamp(max_dim, min_artwork_max_size, default_artwork_max_size);
+
+            ScopedComInit com;
+            ComPtr<IWICImagingFactory> factory;
+            if(FAILED(CoCreateInstance(CLSID_WICImagingFactory,
+                                       nullptr,
+                                       CLSCTX_INPROC_SERVER,
+                                       IID_IWICImagingFactory,
+                                       reinterpret_cast<void**>(factory.GetAddressOf()))))
+                return result;
+
+            ComPtr<IWICStream> in_stream;
+            if(FAILED(factory->CreateStream(in_stream.GetAddressOf()))) return result;
+            if(FAILED(in_stream->InitializeFromMemory(reinterpret_cast<BYTE*>(const_cast<char*>(raw_bytes.data())),
+                                                      static_cast<DWORD>(raw_bytes.size()))))
+                return result;
+
+            ComPtr<IWICBitmapDecoder> decoder;
+            if(FAILED(factory->CreateDecoderFromStream(in_stream.Get(),
+                                                       nullptr,
+                                                       WICDecodeMetadataCacheOnLoad,
+                                                       decoder.GetAddressOf())))
+                return result;
+
+            ComPtr<IWICBitmapFrameDecode> frame;
+            if(FAILED(decoder->GetFrame(0, frame.GetAddressOf()))) return result;
+
+            UINT width = 0, height = 0;
+            if(FAILED(frame->GetSize(&width, &height)) || width == 0 || height == 0 || width > 16384 || height > 16384)
+                return result;
+
+            UINT out_w = width, out_h = height;
+            if(int(width) > bounded_dim || int(height) > bounded_dim)
+            {
+                if(width >= height)
+                {
+                    out_w = UINT(bounded_dim);
+                    out_h = std::max(1u, UINT((uint64_t(height) * bounded_dim + width / 2) / width));
+                }
+                else
+                {
+                    out_h = UINT(bounded_dim);
+                    out_w = std::max(1u, UINT((uint64_t(width) * bounded_dim + height / 2) / height));
+                }
+            }
+
+            const std::string sniffed_mime = sniff_image_mime(raw_bytes);
+            if(!force_png && out_w == width && out_h == height && is_web_image_mime(sniffed_mime)
+               && raw_bytes.size() <= max_artwork_bytes)
+            {
+                result.bytes.assign(raw_bytes);
+                result.mime_type = sniffed_mime;
+                result.width = int(width);
+                result.height = int(height);
+                result.hash = sha256_hex(result.bytes);
+                result.valid = !result.hash.empty();
+                return result;
+            }
+
+            ComPtr<IWICBitmapSource> source = frame;
+            if(out_w != width || out_h != height)
+            {
+                ComPtr<IWICBitmapScaler> scaler;
+                if(FAILED(factory->CreateBitmapScaler(scaler.GetAddressOf()))) return result;
+                if(FAILED(scaler->Initialize(frame.Get(), out_w, out_h, WICBitmapInterpolationModeFant))) return result;
+                source = scaler;
+            }
+
+            const bool encode_png = force_png || sniffed_mime == "image/png" || sniffed_mime == "image/webp"
+                                    || sniffed_mime == "image/gif";
+            ComPtr<IStream> out_stream;
+            if(FAILED(CreateStreamOnHGlobal(nullptr, TRUE, out_stream.GetAddressOf()))) return result;
+
+            ComPtr<IWICBitmapEncoder> encoder;
+            if(FAILED(factory->CreateEncoder(encode_png ? GUID_ContainerFormatPng : GUID_ContainerFormatJpeg,
+                                             nullptr,
+                                             encoder.GetAddressOf())))
+                return result;
+            if(FAILED(encoder->Initialize(out_stream.Get(), WICBitmapEncoderNoCache))) return result;
+
+            ComPtr<IWICBitmapFrameEncode> enc_frame;
+            ComPtr<IPropertyBag2> props;
+            if(FAILED(encoder->CreateNewFrame(enc_frame.GetAddressOf(), props.GetAddressOf()))) return result;
+            if(!encode_png && props)
+            {
+                PROPBAG2 option = {};
+                option.pstrName = const_cast<LPOLESTR>(L"ImageQuality");
+                VARIANT val;
+                VariantInit(&val);
+                val.vt = VT_R4;
+                val.fltVal = 0.90f;
+                props->Write(1, &option, &val);
+            }
+            if(FAILED(enc_frame->Initialize(props.Get()))) return result;
+            if(FAILED(enc_frame->SetSize(out_w, out_h))) return result;
+
+            WICPixelFormatGUID pf = encode_png ? GUID_WICPixelFormat32bppBGRA : GUID_WICPixelFormat24bppBGR;
+            if(FAILED(enc_frame->SetPixelFormat(&pf))) return result;
+
+            ComPtr<IWICBitmapSource> converted;
+            if(FAILED(WICConvertBitmapSource(pf, source.Get(), converted.GetAddressOf()))) return result;
+            if(FAILED(enc_frame->WriteSource(converted.Get(), nullptr))) return result;
+            if(FAILED(enc_frame->Commit()) || FAILED(encoder->Commit())) return result;
+
+            HGLOBAL hglobal = nullptr;
+            STATSTG stat = {};
+            if(FAILED(GetHGlobalFromStream(out_stream.Get(), &hglobal))
+               || FAILED(out_stream->Stat(&stat, STATFLAG_NONAME)))
+                return result;
+            if(stat.cbSize.QuadPart == 0 || stat.cbSize.QuadPart > max_artwork_bytes) return result;
+
+            const void* locked = GlobalLock(hglobal);
+            if(!locked) return result;
+            result.bytes.assign(static_cast<const char*>(locked), size_t(stat.cbSize.QuadPart));
+            GlobalUnlock(hglobal);
+
+            result.mime_type = encode_png ? "image/png" : "image/jpeg";
+            result.width = int(out_w);
+            result.height = int(out_h);
+            result.hash = sha256_hex(result.bytes);
+            result.valid = !result.hash.empty();
+            return result;
+        }
         size_t quoted_size(const char* text)
         {
             size_t result = 2;
@@ -76,6 +259,26 @@ namespace lyrics_sharing
         LARGE_INTEGER value;
         QueryPerformanceCounter(&value);
         return double(value.QuadPart - origin) * 1000.0 / double(frequency);
+    }
+
+    const ArtworkVariant& Artwork::original() const
+    {
+        std::call_once(m_original_once,
+                       [this] { m_original = encode_bounded_artwork(raw_bytes, default_artwork_max_size, false); });
+        return m_original;
+    }
+
+    ArtworkVariant Artwork::png_variant(int max_size) const
+    {
+        const int clamped = std::clamp(max_size, min_artwork_max_size, default_artwork_max_size);
+        {
+            std::lock_guard lock(m_png_mutex);
+            if(const auto it = m_png_cache.find(clamped); it != m_png_cache.end()) return it->second;
+        }
+        auto encoded = encode_bounded_artwork(raw_bytes, clamped, true);
+        std::lock_guard lock(m_png_mutex);
+        auto [it, inserted] = m_png_cache.emplace(clamped, std::move(encoded));
+        return it->second;
     }
 
     const EncodedDocument& Document::encoded() const
@@ -181,11 +384,33 @@ namespace lyrics_sharing
                 optional_number(metadata, "duration_seconds", track->duration_seconds);
                 const auto& encoded = lyrics->encoded();
                 cJSON_AddItemToObject(root.get(), "lyrics", cJSON_Parse(encoded.json.c_str()));
+
+                cJSON* art = cJSON_AddObjectToObject(root.get(), "artwork");
+                const ArtworkVariant info = artwork ? artwork->original() : ArtworkVariant {};
+                cJSON_AddBoolToObject(art, "available", info.valid);
+                cJSON_AddNumberToObject(art, "revision", double(artwork_revision));
+                if(info.valid)
+                {
+                    cJSON_AddStringToObject(art, "mime_type", info.mime_type.c_str());
+                    cJSON_AddNumberToObject(art, "width", double(info.width));
+                    cJSON_AddNumberToObject(art, "height", double(info.height));
+                    cJSON_AddNumberToObject(art, "byte_length", double(info.bytes.size()));
+                    cJSON_AddStringToObject(art, "hash", info.hash.c_str());
+                }
+                else
+                {
+                    cJSON_AddNullToObject(art, "mime_type");
+                    cJSON_AddNullToObject(art, "width");
+                    cJSON_AddNullToObject(art, "height");
+                    cJSON_AddNumberToObject(art, "byte_length", 0);
+                    cJSON_AddNullToObject(art, "hash");
+                }
             }
             else
             {
                 cJSON_AddNullToObject(root.get(), "track");
                 cJSON_AddNullToObject(root.get(), "lyrics");
+                cJSON_AddNullToObject(root.get(), "artwork");
             }
             cJSON* display = cJSON_AddObjectToObject(root.get(), "display");
             cJSON_AddBoolToObject(display, "furigana_enabled", furigana_enabled);
@@ -241,13 +466,24 @@ namespace lyrics_sharing
     {
         m_changed.notify_all();
     }
-    void Model::begin_track(Track track, bool paused, double position, double baseline, bool waiting, double now)
+    void Model::begin_track(Track track,
+                            bool paused,
+                            double position,
+                            double baseline,
+                            bool waiting,
+                            double now,
+                            bool preserve_artwork)
     {
         std::lock_guard lock(m_mutex);
         ++m_state.epoch;
         ++m_acquisition;
         ++m_content;
         m_state.track = std::move(track);
+        if(!preserve_artwork)
+        {
+            m_state.artwork.reset();
+            ++m_state.artwork_revision;
+        }
         m_state.radio_baseline = baseline;
         m_state.playback = { paused ? "paused" : "playing", std::max(0.0, position - baseline), now };
         document(waiting ? "waiting_metadata" : "unavailable");
@@ -260,6 +496,8 @@ namespace lyrics_sharing
         ++m_acquisition;
         ++m_content;
         m_state.track.reset();
+        m_state.artwork.reset();
+        ++m_state.artwork_revision;
         m_state.radio_baseline = 0;
         m_state.playback = { "stopped", {}, now };
         document("unavailable");
@@ -340,6 +578,26 @@ namespace lyrics_sharing
             m_state.furigana_enabled = visible;
             changed(true);
         }
+    }
+    bool Model::set_artwork(std::string bytes)
+    {
+        std::lock_guard lock(m_mutex);
+        if(!m_state.track) return false;
+        if(bytes.empty())
+        {
+            if(!m_state.artwork) return false;
+            m_state.artwork.reset();
+            ++m_state.artwork_revision;
+            changed(true);
+            return true;
+        }
+        if(m_state.artwork && m_state.artwork->raw_bytes == bytes) return false;
+        auto next = std::make_shared<Artwork>();
+        next->raw_bytes = std::move(bytes);
+        next->revision = ++m_state.artwork_revision;
+        m_state.artwork = std::move(next);
+        changed(true);
+        return true;
     }
 
 #if MVTF_TESTS_ENABLED

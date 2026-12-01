@@ -22,6 +22,7 @@ namespace lyrics_sharing
             {
                 case 200: return "OK";
                 case 204: return "No Content";
+                case 304: return "Not Modified";
                 case 400: return "Bad Request";
                 case 401: return "Unauthorized";
                 case 403: return "Forbidden";
@@ -45,6 +46,43 @@ namespace lyrics_sharing
         std::string error_json(const char* code)
         {
             return std::string("{\"error\":{\"code\":\"") + code + "\"}}";
+        }
+        bool parse_artwork_query(const char* query_string, bool& want_png, int& max_size)
+        {
+            want_png = false;
+            max_size = 256;
+            if(!query_string || !*query_string) return true;
+            const size_t qlen = strlen(query_string);
+
+            char format_buf[16] = {};
+            const int format_len = mg_get_var(query_string, qlen, "format", format_buf, sizeof(format_buf));
+            if(format_len == -2) return false;
+            if(format_len >= 0)
+            {
+                const std::string_view fmt(format_buf, size_t(format_len));
+                if(fmt == "png")
+                    want_png = true;
+                else if(fmt != "original")
+                    return false;
+            }
+
+            char size_buf[16] = {};
+            const int size_len = mg_get_var(query_string, qlen, "max_size", size_buf, sizeof(size_buf));
+            if(size_len == -2) return false;
+            if(size_len >= 0)
+            {
+                if(size_len == 0 || size_len > 4) return false;
+                int parsed = 0;
+                for(int i = 0; i < size_len; ++i)
+                {
+                    const unsigned char c = static_cast<unsigned char>(size_buf[i]);
+                    if(c < '0' || c > '9') return false;
+                    parsed = parsed * 10 + (c - '0');
+                }
+                if(parsed < min_artwork_max_size || parsed > default_artwork_max_size) return false;
+                max_size = parsed;
+            }
+            return true;
         }
     }
     bool valid_origin(std::string_view origin)
@@ -264,14 +302,18 @@ namespace lyrics_sharing
                               bool head)
     {
         std::string headers = "HTTP/1.1 " + std::to_string(status) + " " + status_name(status) + "\r\n";
-        headers += "Content-Type: " + std::string(mime) + "\r\nContent-Length: " + std::to_string(body.size());
-        headers += "\r\nCache-Control: no-store\r\nConnection: close\r\nX-Content-Type-Options: "
+        if(status != 304)
+        {
+            headers += "Content-Type: " + std::string(mime) + "\r\nContent-Length: " + std::to_string(body.size())
+                       + "\r\n";
+        }
+        headers += "Cache-Control: no-store\r\nConnection: close\r\nX-Content-Type-Options: "
                    "nosniff\r\nReferrer-Policy: no-referrer\r\n";
         if(!origin.empty())
         {
             headers += "Access-Control-Allow-Origin: " + std::string(origin) + "\r\nVary: Origin\r\n";
             headers += "Access-Control-Expose-Headers: X-OpenLyrics-Instance-Id, X-OpenLyrics-Track-Id, "
-                       "X-OpenLyrics-Revision, X-OpenLyrics-Status\r\n";
+                       "X-OpenLyrics-Revision, X-OpenLyrics-Artwork-Revision, X-OpenLyrics-Status, ETag\r\n";
         }
         headers += extra;
         headers += "\r\n";
@@ -361,8 +403,9 @@ namespace lyrics_sharing
                 const std::string event = "id: " + state.instance_id + ":" + std::to_string(state.sequence)
                                           + "\nevent: " + (full ? "snapshot" : "playback")
                                           + "\ndata: " + state.json(!full) + "\n\n";
-                // Network I/O may stall. Retain only the bounded serialized bytes, not an old lyric document.
+                // Network I/O may stall. Retain only the bounded serialized bytes, not an old lyric document or art.
                 state.lyrics.reset();
+                state.artwork.reset();
                 if(!chunk(connection, event)) break;
                 sequence = state.sequence;
                 revision = state.revision;
@@ -459,6 +502,7 @@ namespace lyrics_sharing
             if(state.track) extra += "X-OpenLyrics-Track-Id: " + state.track_id() + "\r\n";
             const std::string body = ready ? document.lrc : "";
             state.lyrics.reset();
+            state.artwork.reset();
             response(connection,
                      ready ? 200 : 204,
                      "text/plain; charset=utf-8",
@@ -467,6 +511,43 @@ namespace lyrics_sharing
                      extra,
                      method == "HEAD");
             return ready ? 200 : 204;
+        }
+        if(path == "/v1/album-art")
+        {
+            bool want_png = false;
+            int max_size = 256;
+            if(!parse_artwork_query(request->query_string, want_png, max_size))
+                return error(400, "invalid_query", origin);
+
+            auto state = m_model->snapshot();
+            ArtworkVariant variant;
+            if(state.track && state.artwork)
+            {
+                variant = want_png ? state.artwork->png_variant(max_size) : state.artwork->original();
+            }
+            std::string extra = "X-OpenLyrics-Instance-Id: " + state.instance_id
+                                + "\r\nX-OpenLyrics-Revision: " + std::to_string(state.revision)
+                                + "\r\nX-OpenLyrics-Artwork-Revision: " + std::to_string(state.artwork_revision)
+                                + "\r\n";
+            if(state.track) extra += "X-OpenLyrics-Track-Id: " + state.track_id() + "\r\n";
+            state.lyrics.reset();
+            state.artwork.reset();
+
+            if(!variant.valid)
+            {
+                response(connection, 204, "application/octet-stream", "", origin, extra, method == "HEAD");
+                return 204;
+            }
+
+            const std::string etag = "\"" + variant.hash + "\"";
+            extra += "ETag: " + etag + "\r\n";
+            if(header(connection, "If-None-Match") == etag)
+            {
+                response(connection, 304, variant.mime_type, "", origin, extra, true);
+                return 304;
+            }
+            response(connection, 200, variant.mime_type, variant.bytes, origin, extra, method == "HEAD");
+            return 200;
         }
         if(const auto asset = m_config.assets.find(std::string(path)); asset != m_config.assets.end())
         {
